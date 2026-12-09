@@ -1,5 +1,6 @@
 package in.sih.platform.ai;
 
+import in.sih.platform.config.OperationalMetrics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.*;
@@ -23,6 +24,7 @@ public class HttpAiClient implements AiClient {
                 .connectTimeout(timeout).followRedirects(HttpClient.Redirect.NEVER).build();
     }
     private <T> T post(String path, Object body, Class<T> type) {
+        long started = System.nanoTime();
         try {
             var request = HttpRequest.newBuilder(URI.create(baseUrl + path)).timeout(timeout)
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(json.writeValueAsBytes(body))).build();
@@ -34,6 +36,7 @@ public class HttpAiClient implements AiClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt(); throw new IllegalStateException("AI interrupted", e);
         } catch (Exception e) { throw new IllegalStateException("AI unavailable or invalid response", e); }
+        finally { OperationalMetrics.record("ai.calls", path.substring(1), started); }
     }
     public Draft draftProposal(String title, String description, String category, String university, java.util.List<String> expertise) {
         Draft result = post("/draft-proposal", Map.of("challenge", Map.of("title", title, "description", description, "category", category),

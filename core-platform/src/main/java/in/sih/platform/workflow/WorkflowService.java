@@ -43,18 +43,31 @@ public class WorkflowService {
         requireRole(actor, Role.CITIZEN);
         record(challenge, null, actor, null, null);
     }
+    public Challenge requireLockedChallenge(UUID id) {
+        return challenges.findByIdInOrderByIdAsc(List.of(id)).stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Challenge not found"));
+    }
     /** Used by future project and pledge services within their resource-creation transaction. */
     public Challenge transition(UUID id, User actor, Command command) {
-        Challenge c = requireChallenge(id);
+        Challenge c = requireLockedChallenge(id);
         TransitionPolicy.check(c.getStatus(), command.toState(), actor.getRole());
         if (!actor.getActive()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is inactive");
         if (actor.getRole() == Role.UNIVERSITY) requireUniversity(c, actor);
         var from = c.getStatus();
         var previousUniversity = c.getAssignedUniversity();
         switch (command.toState()) {
-            case REJECTED, PILOT, DEPLOYED -> requireText(command.reason(), "Reason required");
+            case REJECTED, PILOT, DEPLOYED -> {
+                requireText(command.reason(),"Reason required");
+                if (command.toState()==ChallengeStatus.REJECTED)
+                    SponsorPilot.check(!c.pilotProposal(),"Close and release the pilot before rejection");
+            }
             case CATEGORIZED -> {
                 if (from == ChallengeStatus.ASSIGNED) {
+                    if (c.pilotProposal()) {
+                        var pilot=c.getSponsorPilot();
+                        pilot.close(actor,clock.instant(),command.reason() == null ? "Assignment recalled" : command.reason());
+                        notifications.pilotNotice(c,pilot.university(),pilot.sponsor());
+                    }
                     assignments.findFirstByChallengeIdOrderByCreatedAtDesc(id).ifPresent(a -> {
                         if (a.getResponse().equals("PENDING")) a.setResponse(actor.getRole()==Role.UNIVERSITY ? "DECLINED" : "RECALLED");
                     });
@@ -68,6 +81,7 @@ public class WorkflowService {
             }
             case ASSIGNED -> {
                 require(command.universityId() != null, "University required");
+                if (c.pilotProposal()) c.getSponsorPilot().requireApproved(command.universityId());
                 Organization university = organizations.findById(command.universityId())
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "University not found"));
                 require(university.getType() == OrganizationType.UNIVERSITY, "Selected organization must be a university");
@@ -109,7 +123,7 @@ public class WorkflowService {
     }
     public Challenge genericTransition(UUID id, User actor, Command command) {
         // Validate role/state first; resource-specific transitions cannot be forged via this endpoint.
-        Challenge c = requireChallenge(id);
+        Challenge c = requireLockedChallenge(id);
         TransitionPolicy.check(c.getStatus(), command.toState(), actor.getRole());
         require(!Set.of(ChallengeStatus.ASSIGNED, ChallengeStatus.PROPOSAL_CREATED, ChallengeStatus.INDUSTRY_CONNECTED)
                 .contains(command.toState()), "Use the assignment, project or pledge action for this transition");
@@ -120,7 +134,7 @@ public class WorkflowService {
     }
     public Challenge respond(UUID id, User actor, AssignmentResponse response, String reason) {
         requireRole(actor, Role.UNIVERSITY);
-        Challenge c = requireChallenge(id); requireUniversity(c, actor);
+        Challenge c = requireLockedChallenge(id); requireUniversity(c, actor);
         if (c.getStatus() != ChallengeStatus.ASSIGNED) throw new ResponseStatusException(HttpStatus.CONFLICT, "Challenge is not ASSIGNED");
         if (c.getAssignmentResponse() != AssignmentResponse.PENDING) throw new ResponseStatusException(HttpStatus.CONFLICT, "Assignment already answered");
         if (c.getResponseDeadline() != null && !clock.instant().isBefore(c.getResponseDeadline()))
@@ -128,13 +142,14 @@ public class WorkflowService {
         require(response == AssignmentResponse.ACCEPTED || response == AssignmentResponse.DECLINED, "Accept or decline required");
         if (response == AssignmentResponse.DECLINED)
             return transition(id, actor, new Command(ChallengeStatus.CATEGORIZED, reason, null, null, null));
+        if (c.pilotProposal()) c.getSponsorPilot().requireApproved(actor.getOrganization().getId());
         c.setAssignmentResponse(response);
         assignments.findFirstByChallengeIdOrderByCreatedAtDesc(id).ifPresent(a -> a.setResponse("ACCEPTED"));
         return c;
     }
     public Challenge confirmFixed(UUID id, User actor) {
         requireRole(actor, Role.CITIZEN);
-        Challenge c = requireChallenge(id);
+        Challenge c = requireLockedChallenge(id);
         if (!c.getSubmittedBy().getId().equals(actor.getId())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the submitter may confirm fixed");
         if (c.getStatus() != ChallengeStatus.DEPLOYED && c.getStatus() != ChallengeStatus.IMPACT_EVALUATED)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Confirm fixed requires DEPLOYED or IMPACT_EVALUATED");

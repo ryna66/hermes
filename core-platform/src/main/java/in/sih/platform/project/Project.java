@@ -1,5 +1,7 @@
 package in.sih.platform.project;
-import in.sih.platform.challenge.Challenge;
+import in.sih.platform.challenge.*;
+import in.sih.platform.user.User;
+import in.sih.platform.organization.OrganizationType;
 import in.sih.platform.config.MutableEntity;
 import in.sih.platform.organization.Organization;
 import jakarta.persistence.*;
@@ -21,6 +23,19 @@ public class Project extends MutableEntity {
     private String impactSummary;
     @Version @Column(name = "version", nullable = false)
     private long version;
+    static final Set<ChallengeStatus> SUPPORTABLE = Set.of(ChallengeStatus.PROPOSAL_CREATED, ChallengeStatus.INDUSTRY_CONNECTED, ChallengeStatus.PROTOTYPE,
+                ChallengeStatus.PILOT, ChallengeStatus.DEPLOYED, ChallengeStatus.IMPACT_EVALUATED);
+    public boolean supportable() {
+        return SUPPORTABLE.contains(challenge.getStatus());
+    }
+    public boolean readableBy(User user) {
+        return switch (user.getRole()) {
+            case ADMIN, GOVERNMENT -> true;
+            case UNIVERSITY -> user.getOrganization()!=null && university.getId().equals(user.getOrganization().getId());
+            case INDUSTRY -> user.getOrganization()!=null && user.getOrganization().getType()==OrganizationType.INDUSTRY && supportable();
+            case CITIZEN -> false;
+        };
+    }
     public Challenge getChallenge() { return challenge; }
     public void setChallenge(Challenge challenge) { this.challenge = challenge; }
     public Organization getUniversity() { return university; }

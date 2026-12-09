@@ -1,0 +1,29 @@
+incident,category,title,description
+tap,WATER_SANITATION,Muddy water at market standpipe,The public tap beside the market runs brown even after several minutes.
+tap,WATER_SANITATION,Market tap runs brown,Silt comes from the drinking water standpipe beside the bazaar.
+toilet,WATER_SANITATION,Market toilets overflow,Wastewater from the public latrines behind the market spills across the entrance.
+toilet,WATER_SANITATION,Sewage at the bazaar latrine,People cannot enter the market toilets without stepping in effluent.
+vaccine,HEALTH,Cold box at clinic is warm,Vaccines at the hill clinic cannot be kept cool because the refrigerator has failed.
+vaccine,HEALTH,Failed fridge at hill dispensary,The vaccine refrigerator at the hill clinic no longer gets cold.
+nurse,HEALTH,Clinic afternoon shift vacant,The hill clinic has no nurse on duty for afternoon patient visits.
+nurse,HEALTH,No afternoon nurse at dispensary,Patients visiting the hill clinic after lunch find the nursing desk unstaffed.
+books,EDUCATION,Grade six books missing,The middle school has no mathematics textbooks for the new grade six class.
+books,EDUCATION,Sixth graders lack maths texts,Pupils in class six at the middle school still share one arithmetic book.
+lessons,EDUCATION,Science lessons cancelled,The middle school has no science teacher for its eighth grade pupils.
+lessons,EDUCATION,Vacant science teaching post,Class eight at the middle school keeps missing science instruction.
+insects,AGRICULTURE,Leaf damage on eastern paddy plots,Insects are eating the rice seedlings in the eastern fields.
+insects,AGRICULTURE,Pests in rice nursery,Growers in the eastern paddy fields found chewed leaves on their seedlings.
+canal,AGRICULTURE,Blocked irrigation channel,The sluice feeding the eastern rice fields is jammed shut.
+canal,AGRICULTURE,Canal gate stuck at paddy plots,Farmers cannot open the gate to irrigate the eastern fields.
+smoke,ENVIRONMENT,Smoke from burning refuse,Household rubbish is being burned each evening beside the bus depot.
+smoke,ENVIRONMENT,Evening rubbish fires by depot,Residents breathe smoke from piles of discarded packaging set alight near the buses.
+trees,ENVIRONMENT,Trees felled near bus depot,Healthy shade trees beside the depot are being cut down.
+trees,ENVIRONMENT,Loss of tree cover at depot,Residents saw mature trees being chopped beside the bus yard.
+bridge,INFRASTRUCTURE,Loose boards on footbridge,Several planks on the canal crossing are coming away under pedestrians.
+bridge,INFRASTRUCTURE,Canal crossing boards give way,The timber walkway across the canal has loose decking underfoot.
+lights,INFRASTRUCTURE,Footbridge lamps stay dark,All streetlights on the canal crossing fail to turn on after dusk.
+lights,INFRASTRUCTURE,Canal crossing unlit at night,Pedestrians on the footbridge say the lamp posts no longer light up.
+pension,OTHER,Pension desk repeatedly closed,Residents visiting the block office cannot submit their old age pension forms.
+pension,OTHER,No clerk for pension applications,The block office counter for old age pensions has been closed all week.
+certificate,OTHER,Birth certificates delayed,Parents have waited months for the block office to issue birth certificates.
+certificate,OTHER,Pending birth registrations,The block office has still not issued the birth records requested by local parents.

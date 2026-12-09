@@ -1,0 +1,29 @@
+incident,category,title,description
+chlorine,WATER_SANITATION,Sharp bleach smell from standpost,The drinking water at the public standpost near the clock tower smells strongly of bleach since Tuesday.
+chlorine,WATER_SANITATION,Chlorine odour in clock tower tap,People collecting drinking water at the clock tower tap have noticed a strong chlorine smell since Tuesday.
+dry-tap,WATER_SANITATION,No flow at clock tower standpost,The same public drinking water standpost runs dry in the evenings after six.
+dry-tap,WATER_SANITATION,Clock tower tap stops supplying water after dusk,Families collecting water there after six find the public tap empty.
+antenatal,HEALTH,Antenatal appointments suspended,The riverside health centre has stopped offering prenatal checkups while the midwife post is vacant.
+antenatal,HEALTH,No midwife for pregnancy visits at riverside clinic,Expectant mothers are turned away from routine checkups because the clinic has no midwife.
+lab,HEALTH,Blood test machine out of order,The riverside health centre is sending patients elsewhere for blood work because its analyser is broken.
+lab,HEALTH,Riverside clinic cannot perform blood tests,The clinic's broken laboratory analyser means patient samples cannot be processed there.
+exams,EDUCATION,Missing examination seating chart,Students at the hill secondary school have been given no room allocation for the upcoming examination.
+exams,EDUCATION,Exam rooms still unassigned at hill school,Pupils do not know where to sit for the approaching test because the school has not issued a seating list.
+bus,EDUCATION,School bus route dropped,The hill secondary school cancelled its school bus stop at the orchard and several pupils cannot get to class.
+bus,EDUCATION,Orchard pupils lost school transport,Children from the orchard have no ride to the hill secondary school since the bus stopped serving their stop.
+fungus,AGRICULTURE,Fungus spreading on stored onions,Growers at the northern storehouse found mould in sacks of harvested onions waiting for sale.
+fungus,AGRICULTURE,Stored onion crop turning mouldy,Farmers report fungal rot in their onion sacks inside the northern produce store.
+scale,AGRICULTURE,Shared grain scale underreads,At the northern storehouse farmers say the produce scale reports less grain weight than their reference weights.
+scale,AGRICULTURE,Produce weigh station shows low readings,Growers using the northern warehouse scale receive a smaller measured weight for grain than their check weights indicate.
+fish,ENVIRONMENT,Dead fish along mill pond,A group of dead fish appeared on the surface of the pond beside the mill after an oily film was seen.
+fish,ENVIRONMENT,Fish die near mill outlet,Residents found dead fish floating in the mill pond where the water has an oil sheen.
+reeds,ENVIRONMENT,Reed beds cleared from mill pond,Crews removed the native reeds along the pond beside the mill where nesting birds were observed.
+reeds,ENVIRONMENT,Mill pond lost its shoreline reeds,The wetland plants used by nesting birds were cut away beside the mill pond.
+surface,INFRASTRUCTURE,Sunken paving at library ramp,Wheelchair wheels catch in a dip where paving blocks have sunk on the library entrance ramp.
+surface,INFRASTRUCTURE,Library access ramp has collapsed pavers,The library's sloped entrance path has sunken paving that traps wheelchair wheels.
+signal,INFRASTRUCTURE,Crosswalk signal outside library stays red,The pedestrian lights beside the library never switch to a walk indication when the crossing button is pressed.
+signal,INFRASTRUCTURE,Library crossing never gives walk signal,People pressing the pedestrian request button outside the library only see the red light.
+appeal,OTHER,Property assessment appeals lack acknowledgments,The civic office gives no filing receipt when homeowners submit requests to review their municipal valuations.
+appeal,OTHER,No proof of filing for valuation disputes,Residents appealing a property assessment at the municipal counter cannot obtain an acknowledgment.
+records,OTHER,Archive request window unavailable,The same civic office closed its records counter and residents cannot request copies of older council decisions.
+records,OTHER,Hard to obtain municipal minutes,The municipal records desk is closed so copies of past council decisions are unavailable.

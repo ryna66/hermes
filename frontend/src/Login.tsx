@@ -1,15 +1,25 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate } from 'react-router-dom'
 import { api } from './api'
 import { useAuth } from './auth-context'
 import { ErrorDisplay, Loading } from './components'
+import type { Role } from './types'
+
+const landingPage: Record<Role, string> = {
+  CITIZEN: '/my-challenges',
+  ADMIN: '/admin/validation',
+  UNIVERSITY: '/university/inbox',
+  INDUSTRY: '/industry',
+  GOVERNMENT: '/government',
+}
+
 export default function Login() {
-  const auth = useAuth(); const location = useLocation()
+  const auth = useAuth()
   const [register, setRegister] = useState(false); const [phone, setPhone] = useState(''); const [name, setName] = useState(''); const [otp, setOtp] = useState('')
   const [expires, setExpires] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState<unknown>(null)
   if (auth.loading) return <Loading/>
-  if (auth.user) { const from = location.state?.from; return <Navigate to={typeof from === 'string' && from.startsWith('/') && !from.startsWith('//') && from !== '/login' ? from : '/'} replace/> }
+  if (auth.user) return <Navigate to={landingPage[auth.user.role]} replace/>
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError(null)
     try {

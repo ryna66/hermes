@@ -29,6 +29,14 @@ class ProposalDrafter(ABC):
     def draft(self, request: DraftProposalRequest) -> DraftProposalResponse: ...
 
 
+def urgency(text, category):
+    if any(word in text for word in ("urgent", "life-threatening", "collapse")):
+        return "CRITICAL"
+    if any(word in text for word in ("unsafe", "severe", "emergency")):
+        return "HIGH"
+    return "LOW" if category == "OTHER" else "MEDIUM"
+
+
 class MockClassifier(Classifier):
     def classify(self, request):
         text = f"{request.title} {request.description}".lower()
@@ -41,8 +49,7 @@ class MockClassifier(Classifier):
             "INFRASTRUCTURE": ("road", "bridge", "electricity", "infrastructure", "drain"),
         }
         category: Category = next((cat for cat, words in rules.items() if any(w in text for w in words)), "OTHER")
-        urgency = "CRITICAL" if any(w in text for w in ("urgent", "life-threatening", "collapse")) else "HIGH" if any(w in text for w in ("unsafe", "severe", "emergency")) else "MEDIUM" if category != "OTHER" else "LOW"
-        return ClassifyResponse(category=category, urgency=urgency, confidence=0.94 if category != "OTHER" else 0.55)
+        return ClassifyResponse(category=category, urgency=urgency(text, category), confidence=0.94 if category != "OTHER" else 0.55)
 
 
 class MockEmbedder(Embedder):
@@ -84,7 +91,24 @@ class NotConfigured:
 def services():
     if settings.AI_MODE == "mock":
         return MockClassifier(), MockEmbedder(), MockTranscriber(), MockProposalDrafter()
-    return (NotConfigured("LLM classification", settings.CLASSIFICATION_PROVIDER),
-            NotConfigured("sentence-transformers embeddings", settings.EMBEDDING_PROVIDER),
-            NotConfigured("Whisper transcription", settings.TRANSCRIPTION_PROVIDER),
-            NotConfigured("LLM proposal drafting", settings.DRAFTING_PROVIDER))
+    classifier = NotConfigured("classification", settings.CLASSIFICATION_PROVIDER)
+    if settings.CLASSIFICATION_PROVIDER == "deberta-minilm":
+        from .local_models import LocalCategoryClassifier
+
+        classifier = LocalCategoryClassifier(settings.DEBERTA_MODEL_DIR, settings.MINILM_MODEL_DIR)
+    embedder = NotConfigured("embeddings", settings.EMBEDDING_PROVIDER)
+    if settings.EMBEDDING_PROVIDER == "qwen-civic":
+        from .local_embeddings import QwenEmbedder
+
+        embedder = QwenEmbedder(settings.QWEN_EMBEDDING_SOCKET)
+    transcriber = NotConfigured("Whisper transcription", settings.TRANSCRIPTION_PROVIDER)
+    if settings.TRANSCRIPTION_PROVIDER == "whisper-base-en":
+        from .local_speech import WhisperTranscriber
+
+        transcriber = WhisperTranscriber(settings.WHISPER_MODEL_DIR)
+    drafter = NotConfigured("LLM proposal drafting", settings.DRAFTING_PROVIDER)
+    if settings.DRAFTING_PROVIDER == "qwen-constrained":
+        from .local_draft import LocalProposalDrafter
+
+        drafter = LocalProposalDrafter(settings.LLAMA_COMPLETION, settings.QWEN_MODEL_PATH)
+    return classifier, embedder, transcriber, drafter

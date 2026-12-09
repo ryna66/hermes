@@ -1,0 +1,29 @@
+incident,category,title,description
+odor,WATER_SANITATION,Rotten smell from station drinking fountain,The public drinking fountain inside the Pakur bus station dispenses water with a persistent rotten egg smell.
+odor,WATER_SANITATION,Water at the terminal tastes and smells wrong,Commuters at Pakur say the drinking fountain gives off a sulphur odour even after running the tap for a while.
+switch,WATER_SANITATION,Drinking fountain switch will not stay on,The water fountain inside Pakur bus station cuts out as soon as users release its cracked activation button.
+switch,WATER_SANITATION,People must hold broken fountain button,The drinking dispenser in the Pakur terminal stops flowing unless the damaged control is held down by hand.
+oxygen,HEALTH,Portable oxygen available only in one ward,At the Giridih hospital two wards cannot move patients safely because all working portable oxygen cylinders are kept on the first floor.
+oxygen,HEALTH,No travel cylinders for two hospital units,Staff transferring patients at Giridih have to borrow portable oxygen bottles from the floor that holds all the usable ones.
+stretchers,HEALTH,Stretcher brakes slipping during transfers,The wheels on patient stretchers at Giridih hospital move even when staff engage the brakes before transferring patients.
+stretchers,HEALTH,Trolley rolls with the lock engaged,Nurses in Giridih say the transfer stretchers do not stay stationary while patients are moved onto them.
+books,EDUCATION,Class six receives textbooks for the wrong syllabus,The middle school in Jamtara handed grade six pupils books from an outdated curriculum.
+books,EDUCATION,Sixth grade studying from old course books,Jamtara middle school learners received previous syllabus editions and cannot follow several of the current lessons.
+heater,EDUCATION,No heat in the sixth grade room,The Jamtara middle school stopped using the broken heater and students in class six keep their jackets on throughout morning lessons.
+heater,EDUCATION,Cold mornings in grade six classroom,The heater for the sixth standard at Jamtara middle school failed and the room stays cold through the first lessons.
+hail,AGRICULTURE,Shared orchard net torn in the storm,The hail mesh over the fruit trees at the Chatra orchard cooperative ripped in high winds.
+hail,AGRICULTURE,Fruit trees exposed after protective covering tore,Chatra growers say their cooperative orchard lost its hail protection when a storm split the net over the trees.
+scales,AGRICULTURE,Orchard scale gives inconsistent weights,Crates weighed twice on the Chatra cooperative's fruit scale produce different readings during intake.
+scales,AGRICULTURE,Same fruit boxes get different intake weights,The scale used by the Chatra orchard cooperative records unequal weights for repeat measurements of an unchanged crate.
+trees,ENVIRONMENT,Young trees lost where field track widened,Workers widened a farm path near the Godda community forest and removed a row of young trees along the route.
+trees,ENVIRONMENT,Saplings missing beside widened lane,The new width of the access track by Godda forest took out the line of newly planted trees on its edge.
+fire,ENVIRONMENT,Burning rubbish on the forest access path,Discarded packaging is being burned in piles next to the farm track by the Godda community forest.
+fire,ENVIRONMENT,Smoke from waste fires at forest track,People near Godda forest see smoke where someone has set heaps of packaging alight beside the access lane.
+lift,INFRASTRUCTURE,Lift stops below platform level,The elevator at the Chandil pedestrian bridge halts several centimetres below the landing and wheelchairs cannot roll out.
+lift,INFRASTRUCTURE,Wheelchair wheels catch at bridge lift exit,At Chandil the footbridge elevator does not rise flush with the landing and riders cannot get over the resulting lip.
+lights,INFRASTRUCTURE,Bridge steps unlit after dusk,The fixtures over the Chandil footbridge staircase do not switch on at night and people stumble on the steps.
+lights,INFRASTRUCTURE,Dark stairs on the pedestrian overpass,People crossing at Chandil cannot see the steps at night because the lights above the staircase have failed.
+queue,OTHER,Office loses place in appointment queue,The Lohardaga pension office restarts its token numbers after lunch and skips residents who were still waiting.
+queue,OTHER,Older appointment tickets skipped after lunch,People waiting at the Lohardaga pension counter never get called when the queue number display resets at midday.
+records,OTHER,Pension office misspells names on certificates,The Lohardaga counter prints pension eligibility letters using an old spelling even after residents have updated their names.
+records,OTHER,Corrected names missing from pension letters,Lohardaga residents say the clerk still issues eligibility certificates in their previous spelling after their records were amended.

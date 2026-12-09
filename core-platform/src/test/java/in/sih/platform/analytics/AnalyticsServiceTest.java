@@ -1,22 +1,42 @@
 package in.sih.platform.analytics;
+
 import in.sih.platform.challenge.*;
-import in.sih.platform.project.*;
-import in.sih.platform.pledge.*;
 import in.sih.platform.workflow.*;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.*;
 import org.junit.jupiter.api.Test;
-import static org.mockito.Mockito.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.transaction.annotation.Transactional;
+import static in.sih.platform.challenge.ChallengeStatus.*;
 import static org.junit.jupiter.api.Assertions.*;
-class AnalyticsServiceTest {
-    ChallengeEvent event(ChallengeStatus from,ChallengeStatus to,int seconds){var e=mock(ChallengeEvent.class);when(e.getFromState()).thenReturn(from);when(e.getToState()).thenReturn(to);when(e.getCreatedAt()).thenReturn(Instant.EPOCH.plusSeconds(seconds));return e;}
-    @Test void averagesCompletedVisitsAndExcludesSameStateFeedbackAndCurrentStage(){
-        var challenges=mock(ChallengeRepository.class);var projects=mock(ProjectRepository.class);var pledges=mock(PledgeRepository.class);var events=mock(ChallengeEventRepository.class);
-        Challenge c=mock(Challenge.class);UUID id=UUID.randomUUID();when(c.getId()).thenReturn(id);when(c.getStatus()).thenReturn(ChallengeStatus.DEPLOYED);when(c.getDistrict()).thenReturn("District");when(c.getCategory()).thenReturn(Category.HEALTH);
-        when(challenges.findAll()).thenReturn(List.of(c));when(pledges.findAll()).thenReturn(List.of());
-        var history=List.of(event(null,ChallengeStatus.SUBMITTED,0),event(ChallengeStatus.SUBMITTED,ChallengeStatus.VALIDATED,10),event(ChallengeStatus.VALIDATED,ChallengeStatus.CATEGORIZED,30),event(ChallengeStatus.CATEGORIZED,ChallengeStatus.ASSIGNED,60),event(ChallengeStatus.ASSIGNED,ChallengeStatus.CATEGORIZED,100),event(ChallengeStatus.CATEGORIZED,ChallengeStatus.ASSIGNED,110),event(ChallengeStatus.ASSIGNED,ChallengeStatus.ASSIGNED,120));
-        when(events.findByChallengeIdOrderByCreatedAtAsc(id)).thenReturn(history);
-        var d=new AnalyticsService(challenges,projects,pledges,events).dashboard();
-        assertEquals(10.,d.averageStageSeconds().get("SUBMITTED"));assertEquals(20.,d.averageStageSeconds().get("VALIDATED"));assertEquals(20.,d.averageStageSeconds().get("CATEGORIZED"));assertEquals(2L,d.stageSamples().get("CATEGORIZED"));assertEquals(40.,d.averageStageSeconds().get("ASSIGNED"));assertEquals(1L,d.stageSamples().get("ASSIGNED"));assertEquals(1,d.resolved());assertEquals(0,d.open());assertEquals(1L,d.byDistrict().get("District"));
+
+@SpringBootTest(properties="spring.datasource.url=jdbc:h2:mem:stage-visits;MODE=PostgreSQL;DB_CLOSE_DELAY=-1")
+@Transactional
+class AnalyticsServiceTest extends in.sih.platform.matching.MatchingTestDatabase {
+    @Autowired AnalyticsService analytics;
+    @Autowired ChallengeRepository challenges;
+    @Autowired ChallengeEventRepository events;
+    @Autowired EntityManager em;
+
+    @Test void averagesCompletedVisitsAndExcludesSameStateFeedbackAndCurrentStage() {
+        // Keep reports and other dashboard groups while isolating the stage-duration fixture.
+        em.createQuery("update Notification n set n.challengeEvent=null").executeUpdate();
+        events.deleteAllInBatch();
+        var challenge=challenges.findAll().getFirst();
+        var states=List.of(SUBMITTED,VALIDATED,CATEGORIZED,ASSIGNED,CATEGORIZED,ASSIGNED,ASSIGNED,DEPLOYED);
+        int[] times={0,10,30,60,100,110,120,130};
+        for(int i=0;i<states.size();i++) {
+            var event=new ChallengeEvent();
+            event.setChallenge(challenge);event.setActor(challenge.getSubmittedBy());
+            event.setFromState(i==0?null:states.get(i-1));event.setToState(states.get(i));
+            events.saveAndFlush(event);
+            em.createQuery("update ChallengeEvent e set e.createdAt=:time where e.id=:id")
+                    .setParameter("time",Instant.EPOCH.plusSeconds(times[i]).plusMillis(i==1 ? 250 : 0)).setParameter("id",event.getId()).executeUpdate();
+        }
+        var d=analytics.dashboard();
+        assertEquals(Map.of("SUBMITTED",10.25,"VALIDATED",19.75,"CATEGORIZED",20.,"ASSIGNED",30.),d.averageStageSeconds());
+        assertEquals(Map.of("SUBMITTED",1L,"VALIDATED",1L,"CATEGORIZED",2L,"ASSIGNED",2L),d.stageSamples());
     }
 }

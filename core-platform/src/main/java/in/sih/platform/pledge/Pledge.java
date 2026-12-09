@@ -24,6 +24,13 @@ public class Pledge extends BaseEntity {
     private String currency;
     @Column(name = "description", nullable = false, columnDefinition = "text")
     private String description;
+    @Column(name = "submission_key") private UUID submissionKey;
+    @Column(precision=19,scale=2) private BigDecimal quantity;
+    @Column(length=80) private String unit;
+    public BigDecimal getQuantity() {return quantity;}
+    public void setQuantity(BigDecimal value) {quantity=value;}
+    public String getUnit() {return unit;}
+    public void setUnit(String value) {unit=value;}
     public Project getProject() { return project; }
     public void setProject(Project project) { this.project = project; }
     public Organization getIndustryOrganization() { return industryOrganization; }
@@ -38,4 +45,6 @@ public class Pledge extends BaseEntity {
     public void setCurrency(String currency) { this.currency = currency; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public UUID getSubmissionKey() { return submissionKey; }
+    public void setSubmissionKey(UUID submissionKey) { this.submissionKey = submissionKey; }
 }

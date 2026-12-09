@@ -1,0 +1,29 @@
+incident,category,title,description
+tank,WATER_SANITATION,Stored drinking water contains grit,Neighbours filling bottles from the community storage tank see black particles settling at the bottom.
+handwash,WATER_SANITATION,Public washbasins have no running water,People leaving the shared latrines at the festival ground cannot wash their hands because the basins are dry.
+therapy,HEALTH,Physiotherapy visits cancelled,The rehabilitation room beside the district ward has suspended appointments since its therapist transferred.
+samples,HEALTH,Patient samples reach laboratory too late,At the outpatient centre blood tubes sometimes wait until the following day to be sent to the testing lab.
+library,EDUCATION,Reading period suspended for grade five,Primary pupils have lost their scheduled reading hour while the school librarian post remains empty.
+forms,EDUCATION,Scholarship instructions missing at school,Students eligible for school assistance cannot find the required application forms or submission date.
+sprayer,AGRICULTURE,Shared orchard sprayer will not build pressure,The sprayer lent to growers by the orchard cooperative fails to pump the mixture through its nozzles.
+chill,AGRICULTURE,Vegetable crates wilting before dispatch,Produce brought to the growers' packing shed sits uncooled through the afternoon while the cooling unit is broken.
+wetland,ENVIRONMENT,Plastic sheets accumulating in tidal marsh,Community walkers see discarded plastic covering the marsh grass where seasonal birds feed.
+dust,ENVIRONMENT,Fine dust drifts beyond stone yard boundary,Residents say cutting machinery leaves a persistent layer of powder on nearby hedgerows and windows.
+subway,INFRASTRUCTURE,Pedestrian subway lights are out,People walking under the highway near the post office have no working lights in the pedestrian passage.
+kerb,INFRASTRUCTURE,No dropped kerb at clinic crossing,Wheelchair users cannot get from the road to the public sidewalk across from the outpatient entrance.
+grievance,OTHER,No tracking numbers for submitted complaints,The ward office accepts written complaints at a counter but gives residents no way to track a reply.
+lease,OTHER,Market licence renewals delayed,Small vendors have waited weeks for the municipal licensing desk to issue decisions on renewal applications.
+tank,WATER_SANITATION,Black sediment in community tank supply,Users of the shared drinking water tank find dark grains in the containers they fill there.
+handwash,WATER_SANITATION,Dry handwashing taps beside event toilets,Attendees using the festival latrines have no water at the adjacent wash stations.
+therapy,HEALTH,Rehab patients cannot book sessions,The district rehabilitation service has stopped regular physical therapy visits following its therapist's transfer.
+samples,HEALTH,Delayed blood specimen collection from clinic,Blood drawn at the outpatient centre is sometimes transported to the lab only the next morning.
+library,EDUCATION,No supervised library hour for class five,The local primary school stopped its grade five reading sessions after losing its librarian.
+forms,EDUCATION,Pupils lack school bursary paperwork,The school has not provided the application or deadline for aid that its students qualify for.
+sprayer,AGRICULTURE,Cooperative crop sprayer does not spray,Orchard growers borrowed the shared spraying machine but it cannot keep enough pressure to work.
+chill,AGRICULTURE,Harvested greens warm in packing shed,Farmers say their vegetable boxes wilt while waiting for pickup because the cooperative cooler has stopped working.
+wetland,ENVIRONMENT,Discarded sheeting covers bird feeding ground,Plastic debris is spreading across the coastal marsh used by visiting birds.
+dust,ENVIRONMENT,Dust from stone cutting settles on nearby properties,A layer of fine powder builds up around houses and plants outside the cutting yard.
+subway,INFRASTRUCTURE,Dark underpass near the post office,The walking tunnel underneath the highway is unlit because its fixtures have failed.
+kerb,INFRASTRUCTURE,Wheelchair approach blocked by raised sidewalk,The pedestrian crossing by the outpatient clinic lacks a low curb at the public sidewalk.
+grievance,OTHER,Ward complaint desk issues no reference code,Citizens can lodge a written grievance at the ward counter but cannot check its progress afterward.
+lease,OTHER,Renewed stall permits still pending,The municipal office has taken weeks to respond to vendors renewing their market licences.

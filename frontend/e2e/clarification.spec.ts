@@ -1,0 +1,36 @@
+import { expect, test } from '@playwright/test'
+import { detailValue, findReport, login, submitReport, uniqueTitle } from './helpers.ts'
+
+test('private clarification: admin asks, citizen answers, admin resumes review',async({page})=>{
+  const title=uniqueTitle('Clarification report')
+  await login(page,'CITIZEN')
+  const path=await submitReport(page,title)
+  await login(page,'ADMIN');await page.goto('/admin/validation')
+  let report=await findReport(page,title,path,'admin')
+  await report.getByRole('button',{name:'Open private clarification',exact:true}).click()
+  await report.getByLabel('Clarification question',{exact:true}).fill('Which borewell tap is affected?')
+  await report.getByRole('button',{name:'Send clarification question',exact:true}).click()
+  await expect(page.getByRole('status').filter({hasText:'Clarification saved.'})).toBeVisible()
+  await page.goto(path);await detailValue(page,'Status','SUBMITTED')
+
+  await login(page,'CITIZEN');await page.goto('/my-challenges')
+  report=await findReport(page,title,path,'own')
+  await expect(report).toContainText('Reply needed: private clarification.')
+  await report.getByRole('button',{name:'Open private clarification',exact:true}).click()
+  await expect(report).toContainText('Question: Which borewell tap is affected?')
+  await report.getByLabel('Clarification reply',{exact:true}).fill('The tap beside the school.')
+  await report.getByRole('button',{name:'Send clarification reply',exact:true}).click()
+  await expect(report).toContainText('Reply: The tap beside the school.')
+  await expect(report.getByRole('region',{name:'Next action'})).toContainText('Responsible role: ADMIN')
+
+  await login(page,'ADMIN');await page.goto('/admin/validation')
+  report=await findReport(page,title,path,'admin')
+  await report.getByRole('button',{name:'Open private clarification',exact:true}).click()
+  await expect(report).toContainText('Reply: The tap beside the school.')
+  await report.getByRole('button',{name:'Validate',exact:true}).click()
+  await expect(page.getByRole('status').filter({hasText:`${title}: validated.`})).toBeVisible()
+  await page.goto(path);await detailValue(page,'Status','VALIDATED')
+  await page.getByRole('button',{name:'Open private clarification',exact:true}).click()
+  await expect(page.getByText('Reply: The tap beside the school.',{exact:true})).toBeVisible()
+  await expect(page.getByLabel('Clarification question',{exact:true})).toHaveCount(0)
+})

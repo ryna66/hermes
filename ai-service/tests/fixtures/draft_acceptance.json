@@ -1,0 +1,22 @@
+[
+  {
+    "challenge": {"title": "Intermittent water at public standpost", "description": "Residents describe the supply stopping some evenings. The cause and number of households affected are unknown.", "category": "WATER_SANITATION"},
+    "university": {"name": "Sample Water College", "expertise": ["pressure monitoring", "community interviews"]}
+  },
+  {
+    "challenge": {"title": "Slow exam room notices", "description": "Students say seating announcements arrive after they travel to school. The school has not confirmed the reports.", "category": "EDUCATION"},
+    "university": {"name": "Sample Teaching Institute", "expertise": ["school administration", "service design"]}
+  },
+  {
+    "challenge": {"title": "Unreliable produce scale", "description": "Several growers report inconsistent weights for the same basket. No calibration or financial loss has been documented.", "category": "AGRICULTURE"},
+    "university": {"name": "Sample Agriculture University", "expertise": ["measurement", "post-harvest handling"]}
+  },
+  {
+    "challenge": {"title": "Library ramp obstruction", "description": "A visitor reported loose bricks at the entrance. The report does not establish ownership of the ramp or whether permission for alterations exists.", "category": "INFRASTRUCTURE"},
+    "university": {"name": "Sample Design College", "expertise": ["accessibility audits", "site surveys"]}
+  },
+  {
+    "challenge": {"title": "Fish found at pond edge", "description": "Neighbours observed dead fish. Do not assume the nearby mill caused it. No sample results or permissions are available.", "category": "ENVIRONMENT"},
+    "university": {"name": "Sample Ecology Institute", "expertise": ["field sampling", "aquatic ecology"]}
+  }
+]

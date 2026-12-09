@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "e2e": "playwright test e2e/gumla.spec.ts e2e/permissions.spec.ts",
+    "e2e": "playwright test e2e/gumla.spec.ts e2e/permissions.spec.ts e2e/clarification.spec.ts e2e/sponsor-pilot.spec.ts e2e/voice-note.spec.ts",
     "e2e:fallback": "playwright test e2e/fallback.spec.ts"
   },
   "dependencies": {

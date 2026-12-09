@@ -1,4 +1,5 @@
 package in.sih.platform.matching;
+import in.sih.platform.config.OperationalMetrics;
 import in.sih.platform.challenge.*;
 import in.sih.platform.notification.NotificationService;
 import java.time.Clock;
@@ -18,12 +19,18 @@ public class AssignmentDeadlineJob {
     @Scheduled(fixedDelayString="${workflow.deadline-check-interval:60000}")
     @Transactional
     public void flagOverdue() {
-        challenges.findAll().stream().filter(c -> c.getStatus()==ChallengeStatus.ASSIGNED &&
-                c.getAssignmentResponse()==AssignmentResponse.PENDING && !c.getReassignmentRequired() &&
-                c.getResponseDeadline()!=null && !clock.instant().isBefore(c.getResponseDeadline())).forEach(c -> {
+        challenges.findByStatusAndAssignmentResponseAndReassignmentRequiredFalseAndResponseDeadlineLessThanEqual(
+                ChallengeStatus.ASSIGNED, AssignmentResponse.PENDING, clock.instant()).forEach(c -> {
+            long started = System.nanoTime();
             c.setReassignmentRequired(true);
             assignments.findFirstByChallengeIdOrderByCreatedAtDesc(c.getId()).ifPresent(a -> a.setResponse("OVERDUE"));
             notifications.notify(c,null,null,"Assignment overdue; admin reassignment required");
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() {
+                            OperationalMetrics.record("assignments.overdue", "flag", started);
+                        }
+                    });
         });
     }
 }

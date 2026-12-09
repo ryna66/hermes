@@ -1,0 +1,14 @@
+[
+  {
+    "challenge": {"title": "Fuel smell from public hand pump", "description": "Residents report a petroleum odour in drinking water from the colony pump; no laboratory result is available.", "category": "WATER_SANITATION"},
+    "university": {"name": "Example Water Institute", "expertise": ["water sampling", "pump inspection"]}
+  },
+  {
+    "challenge": {"title": "Insulin unavailable at clinic", "description": "Patients report that the local clinic has no insulin in stock; the cause of the shortage is unknown.", "category": "HEALTH"},
+    "university": {"name": "Example Health University", "expertise": ["medicine supply", "patient access"]}
+  },
+  {
+    "challenge": {"title": "Rain enters a school classroom", "description": "A ceiling leaks during rain; no structural survey or repair estimate exists yet.", "category": "EDUCATION"},
+    "university": {"name": "Example Engineering College", "expertise": ["building inspection", "repair planning"]}
+  }
+]

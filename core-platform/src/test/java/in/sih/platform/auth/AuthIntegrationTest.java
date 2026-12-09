@@ -24,17 +24,18 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:auth;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE")
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:auth;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE","auth.otp-resend-delay=PT30S"})
 @AutoConfigureMockMvc
 @Import(AuthIntegrationTest.TestConfig.class)
 class AuthIntegrationTest {
     @Autowired MockMvc http;
     @Autowired ObjectMapper json;
     @Autowired UserRepository users;
+    @Autowired AccountOtpRepository pending;
     @Autowired TestClock clock;
     @Autowired CapturingDelivery delivery;
 
-    @BeforeEach void resetTime() { clock.now = Instant.parse("2026-11-15T10:00:00Z"); }
+    @BeforeEach void resetTime() { pending.deleteAll(); delivery.fail=false; clock.now = Instant.parse("2026-11-15T10:00:00Z"); }
 
     @ParameterizedTest @EnumSource(Role.class)
     void seededUsersCanLogIn(Role role) throws Exception {
@@ -63,6 +64,39 @@ class AuthIntegrationTest {
             http.perform(get("/api/auth-test/" + role.name().toLowerCase(Locale.ROOT))).andExpect(status().isUnauthorized());
         }
     }
+
+    @Test void digestAndCooldownSurviveSuccessfulVerification() throws Exception {
+        String phone=phone(Role.CITIZEN);
+        String issued=requestOtp(phone);
+        var state=pending.findById(userId(phone)).orElseThrow();
+        assertTrue(state.digest.matches("[0-9a-f]{64}"));
+        verify(phone,issued,200);
+        assertNull(pending.findById(userId(phone)).orElseThrow().digest);
+        http.perform(post("/api/auth/otp/request").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("phone",phone)))).andExpect(status().isTooManyRequests());
+        clock.now=clock.now.plusSeconds(30);
+        verify(phone,requestOtp(phone),200);
+    }
+
+    @Test void deliveryFailureInvalidatesOutstandingCodeAndKeepsProviderDetailsPrivate() throws Exception {
+        String phone=phone(Role.CITIZEN);
+        String previous=requestOtp(phone);
+        clock.now=clock.now.plusSeconds(30);
+        delivery.fail=true;
+        var response=http.perform(post("/api/auth/otp/request").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("phone",phone)))).andExpect(status().isServiceUnavailable())
+                .andReturn().getResponse().getContentAsString();
+        assertEquals("OTP delivery unavailable",json.readTree(response).get("message").asText());
+        verify(phone,previous,401);
+        verify(phone,delivery.codes.get(phone),401);
+        assertNull(pending.findById(userId(phone)).orElseThrow().digest);
+        http.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("name","New citizen","phone","9876500000"))))
+                .andExpect(status().isServiceUnavailable());
+        assertFalse(users.existsByPhone("9876500000"));
+    }
+
+    private UUID userId(String phone) { return users.findByPhone(phone).orElseThrow().getId(); }
 
     @Test void wrongOtpDoesNotAuthenticate() throws Exception {
         String phone = phone(Role.CITIZEN);
@@ -189,7 +223,11 @@ class AuthIntegrationTest {
     }
     static class CapturingDelivery implements OtpDelivery {
         final Map<String, String> codes = new ConcurrentHashMap<>();
-        @Override public void send(String phone, String otp) { codes.put(phone, otp); }
+        boolean fail;
+        @Override public void send(String phone, String otp) {
+            codes.put(phone,otp);
+            if(fail) throw new IllegalStateException("synthetic provider detail: "+otp);
+        }
     }
     @RestController
     @RequestMapping("/api/auth-test")

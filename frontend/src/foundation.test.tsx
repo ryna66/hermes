@@ -1,4 +1,5 @@
 import { pages } from './page-routes'
+import Login from './Login'
 import { AppRoutes } from './App'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +14,22 @@ const roles: Role[] = ['CITIZEN', 'ADMIN', 'UNIVERSITY', 'INDUSTRY', 'GOVERNMENT
 const token = () => ({ accessToken: 'test-token', tokenType: 'Bearer', expiresAt: new Date(Date.now() + 60000).toISOString() })
 beforeEach(() => sessionStorage.clear())
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+describe('post-login landing page', () => {
+  it.each([
+    ['CITIZEN', '/my-challenges'], ['ADMIN', '/admin/validation'],
+    ['UNIVERSITY', '/university/inbox'], ['INDUSTRY', '/industry'], ['GOVERNMENT', '/government'],
+  ] as const)('redirects %s to %s once the account loads', async (role, path) => {
+    saveSession(token())
+    vi.spyOn(api, 'me').mockResolvedValue({id:'1', name:'User', role})
+    render(<MemoryRouter initialEntries={[{pathname:'/login', state:{from:'/notifications'}}]}>
+      <AuthProvider><Routes>
+        <Route path="/login" element={<Login/>}/>
+        <Route path={path} element={<p>Role landing page</p>}/>
+      </Routes></AuthProvider>
+    </MemoryRouter>)
+    expect(await screen.findByText('Role landing page')).toBeTruthy()
+  })
+})
 describe('API', () => {
   it('parses backend validation errors and attaches the bearer token', async () => {
     saveSession(token())

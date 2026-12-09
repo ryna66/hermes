@@ -1,8 +1,11 @@
 package in.sih.platform.auth;
 
+import in.sih.platform.user.Role;
+import in.sih.platform.user.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.util.UUID;
 import javax.crypto.spec.SecretKeySpec;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.jwt.*;
 
 @Configuration
@@ -32,12 +36,27 @@ public class AuthConfig {
         return new NimbusJwtEncoder(new ImmutableSecret<>(key));
     }
 
-    @Bean JwtDecoder jwtDecoder(SecretKeySpec key, Clock clock) {
+    @Bean JwtDecoder jwtDecoder(SecretKeySpec key, Clock clock, UserRepository users) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
         JwtTimestampValidator timestamps = new JwtTimestampValidator(java.time.Duration.ZERO);
         timestamps.setClock(clock);
-        decoder.setJwtValidator(new org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator<>(
-                timestamps, new JwtIssuerValidator("sih-platform")));
+        var claims = new DelegatingOAuth2TokenValidator<>(timestamps, new JwtIssuerValidator("sih-platform"));
+        decoder.setJwtValidator(jwt -> {
+            var result = claims.validate(jwt);
+            return result.hasErrors() ? result : validateAccount(jwt, users);
+        });
         return decoder;
+    }
+
+    private static OAuth2TokenValidatorResult validateAccount(Jwt jwt, UserRepository users) {
+        if (jwt.getSubject() != null && jwt.getClaims().get("role") instanceof String role) {
+            try {
+                if (users.existsByIdAndRoleAndActiveTrue(UUID.fromString(jwt.getSubject()), Role.valueOf(role)))
+                    return OAuth2TokenValidatorResult.success();
+            } catch (IllegalArgumentException ignored) {
+                // Invalid account claims use the same response as a disabled account.
+            }
+        }
+        return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Account is unavailable", null));
     }
 }

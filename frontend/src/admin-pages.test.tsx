@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { api, ApiError } from './api'
 import { AccountProvisioning, AdminQueue } from './admin-pages'
@@ -8,8 +8,8 @@ import type { Page, Review } from './types'
 const original = '11111111-1111-1111-1111-111111111111'
 const university = '22222222-2222-2222-2222-222222222222'
 const other = '33333333-3333-3333-3333-333333333333'
-const review: Review = {challenge:{id:'c1',title:'Unsafe water',description:'Broken borewell',district:'Gumla',latitude:23,longitude:84,category:null,affectedPeople:12,status:'SUBMITTED',hasPhoto:false,hasAudio:false,fixedConfirmedAt:null,createdAt:'2026-11-01T00:00:00Z',aiStatus:'MANUAL_REVIEW'},suggestedCategory:'WATER_SANITATION',confidence:0.65,moderationRequired:true,moderationReason:'Low confidence',duplicateCandidate:true,duplicateOfId:null,assignedUniversityId:null,responseDeadline:null,assignmentResponse:null,reassignmentRequired:false}
-function page(content: Review[], number=0, last=true): Page<Review> {return {content,number,last,size:20,totalElements:content.length,totalPages:last ? 1 : 2}}
+const review: Review = {challenge:{id:'c1',title:'Unsafe water',description:'Broken borewell',district:'Gumla',latitude:23,longitude:84,category:null,affectedPeople:12,status:'SUBMITTED',hasPhoto:false,hasAudio:false,fixedConfirmedAt:null,createdAt:'2026-11-01T00:00:00Z',aiStatus:'MANUAL_REVIEW'},suggestedCategory:'WATER_SANITATION',confidence:0.65,moderationRequired:true,moderationReason:'Low confidence',duplicateCandidate:true,duplicateOfId:null,assignedUniversityId:null,responseDeadline:null,assignmentResponse:null,reassignmentRequired:false,clarificationPending:false}
+function page<T>(content: T[], number=0, last=true): Page<T> {return {content,number,last,size:20,totalElements:content.length,totalPages:last ? 1 : 2}}
 function show(r=review, initialQueue: 'moderation' | 'allocation' | 'overdue' = 'moderation') {
   const spy = vi.spyOn(api,'adminChallenges').mockResolvedValue(page([r]))
   render(<MemoryRouter><AdminQueue initialQueue={initialQueue}/></MemoryRouter>)
@@ -18,6 +18,18 @@ function show(r=review, initialQueue: 'moderation' | 'allocation' | 'overdue' = 
 afterEach(() => {vi.restoreAllMocks(); vi.unstubAllGlobals()})
 
 describe('admin queues', () => {
+  it('asks privately and refreshes the pending indicator while keeping moderation available',async()=>{
+    const queue=show()
+    const entry={id:'q1',question:'Which tap?',askedAt:'2026-11-24T12:00:00Z',reply:null,repliedAt:null,canReply:false}
+    const get=vi.spyOn(api,'clarifications').mockResolvedValue({canRequest:true,history:page([])})
+    const post=vi.spyOn(api,'askClarification').mockResolvedValue(entry)
+    fireEvent.click(await screen.findByRole('button',{name:'Open private clarification'}))
+    fireEvent.change(await screen.findByLabelText('Clarification question'),{target:{value:'Which tap?'}})
+    get.mockResolvedValue({canRequest:false,history:page([entry])});queue.mockResolvedValue(page([{...review,clarificationPending:true}]))
+    fireEvent.click(screen.getByRole('button',{name:'Send clarification question'}))
+    await screen.findByText('Awaiting citizen clarification.');expect(post).toHaveBeenCalledWith('c1','Which tap?')
+    expect(screen.getByRole('button',{name:'Validate'})).toBeTruthy();expect(queue).toHaveBeenCalledTimes(2)
+  })
   it('switches all queue tabs, resets pagination and shows internal review fields', async () => {
     const spy=show(); await screen.findByText('Low confidence')
     expect(screen.getByText('0.65')).toBeTruthy(); expect(screen.getByText('WATER_SANITATION',{selector:'dd'})).toBeTruthy()
@@ -51,7 +63,7 @@ describe('admin queues', () => {
     fireEvent.change(reason,{target:{value:'   '}});fireEvent.submit(reason.closest('form')!); expect(transition).not.toHaveBeenCalled()
     fireEvent.change(reason,{target:{value:' Invalid report '}});fireEvent.click(screen.getByText('Reject'))
     await screen.findByText('Unsafe water: rejected.')
-    expect(transition).toHaveBeenCalledWith('c1',{toState:'REJECTED',reason:'Invalid report'}); expect(queue).toHaveBeenCalledTimes(2)
+    expect(transition).toHaveBeenCalledWith('c1',{toState:'REJECTED',reason:'Invalid report'}); await waitFor(() => expect(queue).toHaveBeenCalledTimes(2))
   })
   it('edits classification, validates and categorizes through the correct APIs', async () => {
     const queue=show(); const classify=vi.spyOn(api,'classify').mockResolvedValue(review)
@@ -81,7 +93,8 @@ describe('admin queues', () => {
     const queue=show({...review,challenge:{...review.challenge,status:'ASSIGNED'},reassignmentRequired:true,assignedUniversityId:university,responseDeadline:'2026-11-01T00:00:00Z',assignmentResponse:'PENDING'},'overdue')
     const transition=vi.spyOn(api,'transition').mockResolvedValue(review.challenge)
     fireEvent.click(await screen.findByText('Recall overdue assignment')); await screen.findByText('Unsafe water: overdue assignment recalled.')
-    expect(transition).toHaveBeenCalledWith('c1',{toState:'CATEGORIZED',reason:'Recall overdue assignment'}); expect(queue).toHaveBeenCalledTimes(2)
+    expect(transition).toHaveBeenCalledWith('c1',{toState:'CATEGORIZED',reason:'Recall overdue assignment'})
+    await waitFor(() => expect(queue).toHaveBeenCalledTimes(2))
   })
   it.each([403,409])('preserves backend %s action errors while refreshing the queue', async status => {
     const queue=show(); vi.spyOn(api,'transition').mockRejectedValue(new ApiError(status,{message:'Challenge changed; reload and retry'}))
@@ -99,16 +112,29 @@ describe('admin queues', () => {
 })
 
 describe('account provisioning', () => {
+  beforeEach(() => {vi.spyOn(api,'organizations').mockResolvedValue(page([{id:university,name:'Test organization'}]))})
+  it('pages through organizations and clears selection on role change',async () => {
+    vi.mocked(api.organizations).mockResolvedValueOnce(page([{id:other,name:'First'}],0,false))
+    render(<AccountProvisioning/>)
+    fireEvent.click(await screen.findByRole('button',{name:'Next organizations'}))
+    await screen.findByText('Test organization')
+    expect(api.organizations).toHaveBeenLastCalledWith('UNIVERSITY',1)
+    fireEvent.change(screen.getByLabelText('Organization'),{target:{value:university}})
+    fireEvent.change(screen.getByLabelText('Role'),{target:{value:'INDUSTRY'}})
+    await screen.findByText('Test organization')
+    expect(screen.getByLabelText('Organization')).toHaveProperty('value','')
+    expect(api.organizations).toHaveBeenLastCalledWith('INDUSTRY',0)
+  })
   it.each(['UNIVERSITY','INDUSTRY','GOVERNMENT'] as const)('creates a %s account and shows success', async role => {
     const provision=vi.spyOn(api,'provision').mockResolvedValue({id:'new-user',name:'New User',role})
-    render(<AccountProvisioning/>); fireEvent.change(screen.getByLabelText('Name'),{target:{value:' New User '}});fireEvent.change(screen.getByLabelText('Phone'),{target:{value:'9876543210'}});fireEvent.change(screen.getByLabelText('Role'),{target:{value:role}});fireEvent.change(screen.getByLabelText('Organization ID'),{target:{value:university}})
+    render(<AccountProvisioning/>); fireEvent.change(screen.getByLabelText('Name'),{target:{value:' New User '}});fireEvent.change(screen.getByLabelText('Phone'),{target:{value:'9876543210'}});fireEvent.change(screen.getByLabelText('Role'),{target:{value:role}});await screen.findByText('Test organization');fireEvent.change(screen.getByLabelText('Organization'),{target:{value:university}})
     fireEvent.click(screen.getByText('Create account'));await screen.findByText(`Created ${role} account for New User (new-user).`)
     expect(provision).toHaveBeenCalledWith({name:'New User',phone:'9876543210',role,organizationId:university});expect(screen.getByLabelText('Name')).toHaveProperty('value','')
-    expect(screen.getAllByRole('option').map(o=>o.textContent)).toEqual(['UNIVERSITY','INDUSTRY','GOVERNMENT'])
+    expect(api.organizations).toHaveBeenCalledWith(role,0)
   })
   it('shows backend errors and preserves entered fields', async () => {
     vi.spyOn(api,'provision').mockRejectedValue(new ApiError(409,{message:'Phone already registered'}))
-    render(<AccountProvisioning/>);fireEvent.change(screen.getByLabelText('Name'),{target:{value:'New User'}});fireEvent.change(screen.getByLabelText('Phone'),{target:{value:'9876543210'}});fireEvent.change(screen.getByLabelText('Organization ID'),{target:{value:university}})
+    render(<AccountProvisioning/>);fireEvent.change(screen.getByLabelText('Name'),{target:{value:'New User'}});fireEvent.change(screen.getByLabelText('Phone'),{target:{value:'9876543210'}});await screen.findByText('Test organization');fireEvent.change(screen.getByLabelText('Organization'),{target:{value:university}})
     fireEvent.click(screen.getByText('Create account'));await screen.findByText('Phone already registered');expect(screen.getByLabelText('Name')).toHaveProperty('value','New User')
   })
 })

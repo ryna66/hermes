@@ -12,13 +12,17 @@ import org.springframework.web.server.ResponseStatusException;
 public class CurrentUserController {
     private final UserRepository users;
     public CurrentUserController(UserRepository users) { this.users = users; }
-    public record Account(UUID id, String name, Role role) { }
+    public record Account(UUID id, String name, Role role, UUID organizationId) {
+        static Account of(User u) {
+            return new Account(u.getId(), u.getName(), u.getRole(), u.getOrganization()==null ? null : u.getOrganization().getId());
+        }
+    }
 
     @GetMapping("/api/users/me")
     @PreAuthorize("isAuthenticated()")
     public Account me(@AuthenticationPrincipal Jwt jwt) {
         User user = users.findById(UUID.fromString(jwt.getSubject())).filter(User::getActive)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Account is unavailable"));
-        return new Account(user.getId(), user.getName(), user.getRole());
+        return Account.of(user);
     }
 }

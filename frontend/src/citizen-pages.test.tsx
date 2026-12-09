@@ -20,12 +20,30 @@ function page<T>(content: T[], number=0, last=true): Page<T> {return {content,nu
 function showSubmit() {render(<MemoryRouter><SubmitChallenge/></MemoryRouter>)}
 function fill() {for (const [label,key] of [['Title','title'],['Description','description'],['District','district'],['Affected people','affectedPeople'],['Latitude','latitude'],['Longitude','longitude']] as const) fireEvent.change(screen.getByLabelText(label), {target:{value:valid[key]}})}
 describe('citizen submission', () => {
+  it('reports a deployed recurrence from My challenges and refreshes its pending marker',async()=>{
+    const report:OwnChallenge={id:'c1',title:'Deployed report',status:'DEPLOYED',category:null,affectedPeople:1,fixedConfirmedAt:'2026-11-24T12:00:00Z',rejectionReason:null,clarificationPending:false,followUpPending:false,nextAction:{responsibleRole:'GOVERNMENT',instruction:'Review outcomes.',deadline:null}}
+    vi.spyOn(api,'ownChallenges').mockResolvedValueOnce(page([report])).mockResolvedValue(page([{...report,followUpPending:true}]))
+    const entry={id:'f1',explanation:'Water stopped again',reportedAt:'2026-11-25T12:00:00Z',reviewNote:null,reviewedAt:null,canReview:false}
+    vi.spyOn(api,'followUps').mockResolvedValueOnce({canReport:true,history:page([])}).mockResolvedValue({canReport:false,history:page([entry])})
+    const post=vi.spyOn(api,'reportIssue').mockResolvedValue(entry)
+    render(<MemoryRouter><MyChallenges/></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button',{name:'Open issue follow-up'}))
+    fireEvent.change(await screen.findByLabelText('What persists or recurred?'),{target:{value:'Water stopped again'}})
+    fireEvent.click(screen.getByRole('button',{name:'Send issue report'}))
+    await screen.findByText('Issue report awaiting government review.');expect(post).toHaveBeenCalledWith('c1','Water stopped again',expect.any(String))
+    expect(screen.getByText('Status: DEPLOYED')).toBeTruthy()
+  })
   it('mirrors backend required fields, lengths, coordinates, integer and media rules', () => {
     expect(validateChallenge(valid)).toEqual([])
     expect(validateChallenge({...valid,title:' ',description:' ',district:' ',latitude:'',longitude:'',affectedPeople:''})).toHaveLength(6)
     expect(validateChallenge({...valid,title:'x'.repeat(256),district:'x'.repeat(256),latitude:'91',longitude:'-181',affectedPeople:'1.5',category:'invalid'}, new File(['x'],'x',{type:'text/plain'}),new File(['x'],'x',{type:'text/plain'}))).toHaveLength(8)
     expect(validateChallenge({...valid,latitude:'-90',longitude:'180',affectedPeople:'2147483647'})).toEqual([])
+    expect(validateChallenge({...valid,title:'x'.repeat(255),description:'d'.repeat(9744)})).toEqual([])
+    expect(validateChallenge({...valid,title:'x'.repeat(255),description:'d'.repeat(9745)})).toContain('Title and description together must be at most 10000 characters.')
+    expect(validateChallenge({...valid,description:'d'.repeat(10001)})).toContain('description must be at most 10000 characters.')
     expect(validateChallenge(valid, new File([new Uint8Array(1048577)],'p.png',{type:'image/png'}))).toHaveLength(1)
+    expect(validateChallenge(valid,new File(['x'],'vector.svg',{type:'image/svg+xml'}))).toHaveLength(1)
+    expect(validateChallenge(valid,undefined,new File([],'empty.wav',{type:'audio/wav'}))).toHaveLength(1)
     for (const value of ['0','-1','2147483648','NaN']) expect(validateChallenge({...valid,affectedPeople:value})).toHaveLength(1)
   })
   it('shows validation and prevents an invalid request', () => {
@@ -40,7 +58,7 @@ describe('citizen submission', () => {
     fireEvent.click(screen.getByRole('button',{name:'Submit challenge'}))
     expect(await screen.findByRole('status')).toHaveProperty('textContent','AI suggestion status: MANUAL_REVIEW')
     expect(screen.getByRole('link',{name:'View your challenge'}).getAttribute('href')).toBe('/challenges/c1')
-    expect(submit).toHaveBeenCalledWith({...valid,latitude:23,longitude:84,affectedPeople:12,category:null},photo,audio)
+    expect(submit).toHaveBeenCalledWith({...valid,latitude:23,longitude:84,affectedPeople:12,category:null,publishAudio:false},photo,audio)
   })
   it('uses the API multipart contract for photo and audio attachments', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response('{}')); vi.stubGlobal('fetch', fetcher)
@@ -85,6 +103,7 @@ describe('citizen submission', () => {
     vi.stubGlobal('MediaRecorder',Recorder); vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:vi.fn().mockResolvedValue({getTracks:()=>[{stop}]})}})
     showSubmit(); fireEvent.click(screen.getByText('Record audio')); fireEvent.click(await screen.findByText('Stop recording'))
     expect(await screen.findByText(/Selected audio: voice-note/)).toBeTruthy(); expect(stop).toHaveBeenCalled()
+    expect(screen.getByLabelText('Citizen voice note').getAttribute('src')).toBe('blob:test-audio')
   })
   it('uses a clicked map coordinate and retains coordinate entry on tile failure', () => {
     const change = vi.fn(); const view = render(<LocationPicker latitude="" longitude="" onChange={change}/>)
@@ -93,8 +112,33 @@ describe('citizen submission', () => {
   })
 })
 describe('citizen lists', () => {
+  it('answers from My challenges and refreshes private next-action guidance',async()=>{
+    const report:OwnChallenge={id:'c1',title:'Own report',status:'SUBMITTED',category:null,affectedPeople:1,fixedConfirmedAt:null,rejectionReason:null,clarificationPending:true,followUpPending:false,nextAction:{responsibleRole:'CITIZEN',instruction:'Reply to the private clarification request in My challenges.',deadline:null}}
+    const own=vi.spyOn(api,'ownChallenges').mockResolvedValue(page([report]))
+    const entry={id:'q1',question:'Which tap?',askedAt:'2026-11-24T12:00:00Z',reply:null,repliedAt:null,canReply:true}
+    const get=vi.spyOn(api,'clarifications').mockResolvedValue({canRequest:false,history:page([entry])})
+    const post=vi.spyOn(api,'replyClarification').mockResolvedValue({...entry,reply:'North tap',canReply:false})
+    render(<MemoryRouter><MyChallenges/></MemoryRouter>)
+    await screen.findByText('Reply needed: private clarification.')
+    fireEvent.click(screen.getByRole('button',{name:'Open private clarification'}))
+    fireEvent.change(await screen.findByLabelText('Clarification reply'),{target:{value:' North tap '}})
+    own.mockResolvedValue(page([{...report,clarificationPending:false,followUpPending:false,nextAction:{responsibleRole:'ADMIN',instruction:'Admin can resume review.',deadline:null}}]))
+    get.mockResolvedValue({canRequest:false,history:page([{...entry,reply:'North tap',canReply:false}])})
+    fireEvent.click(screen.getByRole('button',{name:'Send clarification reply'}))
+    await screen.findByText('Admin can resume review.');expect(post).toHaveBeenCalledWith('c1','q1','North tap')
+    expect(screen.queryByText('Reply needed: private clarification.')).toBeNull();await screen.findByText('Reply: North tap')
+  })
+  it('shows the backend next action and its recorded deadline on an own report',async()=>{
+    const deadline='2026-12-01T12:00:00Z'
+    vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{id:'c1',title:'Assigned report',status:'ASSIGNED',category:null,affectedPeople:1,fixedConfirmedAt:null,rejectionReason:null,clarificationPending:false,followUpPending:false,nextAction:{responsibleRole:'UNIVERSITY',instruction:'The assigned university should accept or decline the assignment.',deadline}}]))
+    render(<MemoryRouter><MyChallenges/></MemoryRouter>)
+    expect(await screen.findByText('The assigned university should accept or decline the assignment.')).toBeTruthy()
+    expect(screen.getByText('Responsible role: UNIVERSITY')).toBeTruthy()
+    expect(screen.getByText(/Action deadline:/).querySelector('time')?.dateTime).toBe(deadline)
+    expect(screen.queryByRole('button',{name:'Accept assignment'})).toBeNull()
+  })
   it('renders REJECTED status, reason and challenge link and paginates', async () => {
-    const own = vi.spyOn(api,'ownChallenges').mockResolvedValueOnce(page([{id:'c1',title:'Rejected report',status:'REJECTED',rejectionReason:'Insufficient details'} as OwnChallenge],0,false)).mockResolvedValueOnce(page([],1))
+    const own = vi.spyOn(api,'ownChallenges').mockResolvedValueOnce(page([{id:'c1',title:'Rejected report',status:'REJECTED',rejectionReason:'Insufficient details',nextAction:{responsibleRole:null,instruction:'The report was rejected; no further lifecycle action is required.',deadline:null}} as OwnChallenge],0,false)).mockResolvedValueOnce(page([],1))
     render(<MemoryRouter><MyChallenges/></MemoryRouter>); expect(await screen.findByText('Status: REJECTED')).toBeTruthy(); expect(screen.getByText('Rejection reason: Insufficient details')).toBeTruthy(); expect(screen.getByRole('link',{name:'Rejected report'}).getAttribute('href')).toBe('/challenges/c1')
     fireEvent.click(screen.getByText('Next')); expect(await screen.findByText('No challenges submitted.')).toBeTruthy(); expect(own).toHaveBeenLastCalledWith({page:1,size:20})
   })
@@ -118,7 +162,7 @@ describe('19a empty citizen lists',()=>{
     vi.spyOn(api,'notifications').mockResolvedValue(page([]));render(<MemoryRouter><Notifications/></MemoryRouter>);await screen.findByText('No notifications.')
   })
   it('renders nullable rejection reasons and notification challenge IDs',async()=>{
-    vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{id:'c1',title:'Report',status:'REJECTED',category:null,affectedPeople:1,fixedConfirmedAt:null,rejectionReason:null}]))
+    vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{id:'c1',title:'Report',status:'REJECTED',category:null,affectedPeople:1,fixedConfirmedAt:null,rejectionReason:null,clarificationPending:false,followUpPending:false,nextAction:{responsibleRole:null,instruction:'No further lifecycle action is required.',deadline:null}}]))
     vi.spyOn(api,'notifications').mockResolvedValue(page([{id:'n1',challengeId:null,message:'Account notice',readAt:null,createdAt:'2026-11-16T00:00:00Z'}]))
     render(<MemoryRouter><MyChallenges/><Notifications/></MemoryRouter>);await screen.findByText('Rejection reason: No reason provided.');await screen.findByText('Account notice');expect(screen.queryByText('View challenge')).toBeNull()
   })

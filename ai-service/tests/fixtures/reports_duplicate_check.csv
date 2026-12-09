@@ -1,0 +1,29 @@
+incident,category,title,description
+spill,WATER_SANITATION,Storm water enters drinking water sump,After heavy rain runoff from the lane leaks into the lid of the Hazaribagh estate drinking water sump.
+spill,WATER_SANITATION,Drinking supply vulnerable during downpours,Residents at the estate report that rainwater from the street seeps through the cover of their potable water reservoir.
+motor,WATER_SANITATION,Reservoir refill stops overnight,The inlet pump at the Hazaribagh estate drinking water sump trips every night and the tank is empty by morning.
+motor,WATER_SANITATION,Empty estate water tank in the morning,The pump refilling the Hazaribagh estate reservoir shuts off each night so there is nothing left for morning supply.
+vaccines,HEALTH,Vaccine refrigerator losing power,The immunisation room at Chas clinic has to move its stock when the vaccine fridge loses electricity.
+vaccines,HEALTH,Immunisation doses moved out of cold cabinet,The Chas clinic staff cannot keep vaccine supplies in their fridge because it keeps cutting out.
+records,HEALTH,Children's vaccine cards unavailable,The Chas clinic stopped handing out vaccination cards because it ran out of printed copies for families.
+records,HEALTH,Clinic cannot issue immunisation booklets,Parents at the Chas health centre leave without paper vaccination records as the front desk has no blank cards.
+lab,EDUCATION,Science lab lessons suspended,At Dumka secondary school the science lab is locked to students after the laboratory technician left.
+lab,EDUCATION,Practical science classes no longer scheduled,Pupils at Dumka secondary school have lost experiment sessions since the assistant who supervised the lab resigned.
+chemicals,EDUCATION,School lacks supplies for chemistry practicals,At Dumka secondary school the chemistry teacher has to skip experiments because there are no reagents.
+chemicals,EDUCATION,No reagents for school experiments,The chemistry classes at Dumka secondary school cannot carry out their practical work because the lab cupboards lack chemicals.
+sheller,AGRICULTURE,Cooperative maize sheller jams,The community maize sheller at the Latehar cooperative stops feeding cobs when the drive belt slips.
+sheller,AGRICULTURE,Corn threshing machine stalls during use,Latehar cooperative members cannot separate maize kernels with the shared machine because its belt will not grip.
+moisture,AGRICULTURE,Maize stored damp at the cooperative,The Latehar cooperative has no working grain moisture meter to check whether maize is dry enough before storage.
+moisture,AGRICULTURE,No way to test moisture in maize deliveries,Latehar growers say the grain depot accepts corn into storage without measuring dryness because its meter has failed.
+reeds,ENVIRONMENT,Reed bed cleared along the stream,Workers removed the wetland reeds where nesting birds shelter beside the Simdega stream.
+reeds,ENVIRONMENT,Streamside bird cover removed,Birdwatchers report that the tall reeds used for nesting have been cut down on the bank of the Simdega stream.
+foam,ENVIRONMENT,Foam gathering below workshop drain,White foam covers part of the Simdega stream downstream of the workshop's stormwater outlet.
+foam,ENVIRONMENT,Workshop outlet leaves suds in stream,Residents see a layer of bubbles in the Simdega stream where the workshop drainage pipe empties into it.
+gate,INFRASTRUCTURE,Bus terminal exit gate stuck,The exit gate at the Torpa bus terminal has seized and buses must leave through the entrance.
+gate,INFRASTRUCTURE,Buses share entrance after gate failure,Drivers now enter and leave Torpa terminal through the same opening because its outbound gate cannot open.
+sign,INFRASTRUCTURE,Bus terminal exit sign fallen,The direction board for the Torpa terminal exit fell off its post and is lying beside the bus lane.
+sign,INFRASTRUCTURE,No direction marker at terminal way out,People cannot see where to leave the Torpa bus terminal after the exit sign came off its support.
+receipt,OTHER,Market office gives no fee receipts,Traders paying stall fees in Khunti are leaving the market office without a written proof of payment.
+receipt,OTHER,Stall charges collected without documentation,Khunti vendors say the market clerk accepts fees without handing over a receipt they can keep.
+hours,OTHER,Market payment counter closed on collection day,Khunti stallholders came to pay their fees but found the market office shut during posted collection hours.
+hours,OTHER,Vendors turned away during fee collection,The payment desk at Khunti market did not open when stallholders were told to come and pay.

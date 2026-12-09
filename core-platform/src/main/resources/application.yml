@@ -13,10 +13,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
 auth:
   jwt-ttl: ${JWT_TTL:PT1H}
   otp-ttl: ${OTP_TTL:PT5M}
+  otp-resend-delay: ${OTP_RESEND_DELAY:PT30S}
   otp-max-attempts: ${OTP_MAX_ATTEMPTS:5}
 workflow:
   university-response-deadline: ${UNIVERSITY_RESPONSE_DEADLINE:P7D}
@@ -26,6 +27,7 @@ storage:
 ai:
   base-url: ${AI_BASE_URL:http://localhost:8000}
   timeout: ${AI_TIMEOUT:2s}
+  ranking-embedding-budget: ${AI_RANKING_EMBEDDING_BUDGET:2s}
   confidence-threshold: ${AI_CONFIDENCE_THRESHOLD:0.70}
 matching:
   duplicate-similarity-threshold: ${DUPLICATE_SIMILARITY_THRESHOLD:0.85}

@@ -100,6 +100,18 @@ def main():
         else:
             check(item['aiStatus'] == 'MANUAL_REVIEW' and review['moderationRequired'] and review['moderationReason'], 'Outage manual moderation')
             check(review['suggestedCategory'] is None, 'No fabricated AI suggestion')
+    for role, expected in [(None, 401), ('CITIZEN', 403)]:
+        headers = {'Authorization': 'Bearer ' + tokens[role]} if role else {}
+        try:
+            with urlopen(Request(args.core_url + '/actuator/metrics', headers=headers), timeout=5):
+                raise AssertionError('Unexpected metrics access')
+        except HTTPError as exc:
+            check(exc.code == expected, 'Metrics role check')
+    metric = 'platform.ai.calls' if args.ai == 'up' else 'platform.ai.fallback'
+    operation = 'classify' if args.ai == 'up' else 'intake'
+    measured = request('GET', f'/actuator/metrics/{metric}?tag=operation:{operation}', 'ADMIN')
+    values = {m['statistic']: m['value'] for m in measured['measurements']}
+    check(values['COUNT'] >= 2 and values['TOTAL_TIME'] > 0, 'AI count and latency available')
     candidates = request('GET', f'/api/admin/challenges/{did}/duplicates', 'ADMIN')
     if args.ai == 'up':
         check(reviews[did]['duplicateCandidate'], 'Nearby duplicate flag')
@@ -135,7 +147,7 @@ def main():
         {'facultyProfileId': f['id'], 'role': 'LEAD' if i == 0 else 'MEMBER'} for i, f in enumerate(university['faculty'][:2])]})
     check(len(team['team']['members']) == 2, 'Persisted faculty team')
     pledge = request('POST', path + '/pledges', 'INDUSTRY',
-                     {'supportType': 'FUNDING', 'amount': 50000, 'currency': 'INR', 'description': 'Water testing and pilot filters'}, 201)
+                     {'supportType': 'FUNDING', 'amount': 50000, 'currency': 'INR', 'description': 'Water testing and pilot filters', 'submissionKey': str(uuid.uuid4())}, 201)
     check(request('GET', base)['status'] == 'INDUSTRY_CONNECTED', 'Pledge lifecycle')
     request('POST', path + '/milestones', 'UNIVERSITY',
             {'title': 'Filter prototype', 'description': 'Build and bench test filter', 'dueDate': '2030-01-01', 'status': 'COMPLETED', 'outcome': 'Prototype filter tested; water quality recorded'}, 201)
@@ -154,7 +166,6 @@ def main():
         if role != 'GOVERNMENT':
             check(notices['totalElements'] > 0, f'{role} notifications')
     print('PASS: allocation, acceptance, draft, proposal, faculty team, pledge, prototype, PILOT, dashboard and notifications', flush=True)
-    # PLAN.md also asks for final lifecycle verification after the PILOT assertion.
     transition('DEPLOYED', 'GOVERNMENT', reason='Supervised pilot accepted for deployment')
     transition('IMPACT_EVALUATED', 'GOVERNMENT', impactSummary='Pilot water testing and community outcomes recorded')
     check(request('POST', base + '/confirm-fixed', 'CITIZEN')['fixedConfirmedAt'], 'Citizen feedback')

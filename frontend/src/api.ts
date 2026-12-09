@@ -13,7 +13,7 @@ export class ApiError extends Error {
     this.fieldErrors = Array.isArray(data.fieldErrors) ? data.fieldErrors.filter((f): f is {field: string; message: string} => !!f && typeof f.field === 'string' && typeof f.message === 'string') : []
   }
 }
-export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+async function fetchResponse(path: string, method = 'GET', body?: unknown) {
   const headers = new Headers({ Accept: 'application/json' })
   const token = tokenForRequest()
   if (token) headers.set('Authorization', `Bearer ${token}`)
@@ -21,10 +21,14 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
   if (body !== undefined && !multipart) headers.set('Content-Type', 'application/json')
   const response = await fetch(`${API_URL}/api${path}`, { method, headers, body: body === undefined ? undefined : multipart ? body : JSON.stringify(body) })
   if (response.status === 401) clearSession()
+  if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => undefined))
+  return response
+}
+export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await fetchResponse(path, method, body)
   const text = await response.text()
   let data: unknown
   try { data = text ? JSON.parse(text) : undefined } catch { data = undefined }
-  if (!response.ok) throw new ApiError(response.status, data)
   return data as T
 }
 type Paging = { page?: number; size?: number }
@@ -35,8 +39,11 @@ export const api = {
   requestOtp: (phone: string) => request<{expiresAt: string}>('/auth/otp/request', 'POST', { phone }),
   verifyOtp: (phone: string, otp: string) => request<T.Token>('/auth/otp/verify', 'POST', { phone, otp }),
   me: () => request<T.Account>('/users/me'),
-  challenges: (params: Paging & { district?: string; category?: T.Category; status?: T.Status } = {}) => request<T.Page<T.Challenge>>('/challenges' + query(params)),
+  challenges: (params: Paging & { district?: string; category?: T.Category; uncategorized?: boolean; status?: T.Status } = {}) => request<T.Page<T.Challenge>>('/challenges' + query(params)),
   challenge: (uuid: string) => request<T.Detail>(`/challenges/${id(uuid)}`),
+  audio: async (uuid: string) => (await fetchResponse(`/challenges/${id(uuid)}/audio`)).blob(),
+  publishTranscript: (uuid: string, text: string, previous: string | null) =>
+    request<T.Challenge>(`/challenges/${id(uuid)}/transcript`, 'PUT', {text, previous}),
   submitChallenge: (input: T.ChallengeInput, photo?: File, audio?: File) => {
     if (!photo && !audio) return request<T.Challenge>('/challenges', 'POST', input)
     const form = new FormData(); form.append('challenge', new Blob([JSON.stringify(input)], {type: 'application/json'})); if (photo) form.append('photo', photo); if (audio) form.append('audio', audio)
@@ -47,17 +54,33 @@ export const api = {
   transition: (uuid: string, input: {toState: T.Status; reason?: string; category?: T.Category; impactSummary?: string}) => request<T.Challenge>(`/challenges/${id(uuid)}/transitions`, 'POST', input),
   assign: (uuid: string, universityId: string) => request<T.Challenge>(`/admin/challenges/${id(uuid)}/assignment`, 'POST', {universityId}),
   respond: (uuid: string, response: T.AssignmentResponse, reason?: string) => request<T.Challenge>(`/challenges/${id(uuid)}/assignment-response`, 'POST', {response, reason}),
+  clarifications: (uuid: string, page=0) => request<T.ClarificationHistory>(`/challenges/${id(uuid)}/clarifications`+query({page,size:20})),
+  askClarification: (uuid: string, question: string) => request<T.Clarification>(`/admin/challenges/${id(uuid)}/clarifications`, 'POST', {question}),
+  replyClarification: (uuid: string, clarificationId: string, reply: string) => request<T.Clarification>(`/challenges/${id(uuid)}/clarifications/${id(clarificationId)}/reply`, 'POST', {reply}),
   confirmFixed: (uuid: string) => request<T.Challenge>(`/challenges/${id(uuid)}/confirm-fixed`, 'POST'),
-  adminChallenges: (params: Paging & {queue?: 'moderation' | 'allocation' | 'overdue'} = {}) => request<T.Page<T.Review>>('/admin/challenges' + query(params)),
+  followUps: (uuid: string, page=0) => request<T.FollowUpHistory>(`/challenges/${id(uuid)}/follow-ups`+query({page,size:20})),
+  reportIssue: (uuid: string, explanation: string, submissionKey: string) => request<T.ChallengeFollowUp>(`/challenges/${id(uuid)}/follow-ups`, 'POST', {explanation,submissionKey}),
+  reviewIssue: (uuid: string, followUpId: string, reviewNote: string) => request<T.ChallengeFollowUp>(`/challenges/${id(uuid)}/follow-ups/${id(followUpId)}/review`, 'POST', {reviewNote}),
+  pendingFollowUps: (page=0) => request<T.Page<T.PendingFollowUp>>('/government/follow-ups'+query({page,size:20})),
+  adminChallenges: (params: Paging & {queue?: 'moderation' | 'allocation' | 'overdue' | 'publication'} = {}) => request<T.Page<T.Review>>('/admin/challenges' + query(params)),
+  publicationHistory: (challengeId: string, params: Paging = {}) => request<T.PublicationHistory>(`/challenges/${id(challengeId)}/publication` + query(params)),
+  publicationRequest: (challengeId: string, type: T.PublicationRequest, explanation: string) => request<T.PublicationEntry>(`/challenges/${id(challengeId)}/publication`, 'POST', { type, explanation }),
+  moderatePublication: (challengeId: string, decision: T.PublicationDecision, reason: string, requestId?: string) => request<T.PublicationEntry>(`/admin/challenges/${id(challengeId)}/publication`, 'POST', { requestId, decision, reason }),
+  chooseAudioPublication: (challengeId: string, publish: boolean) => request<T.Challenge>(`/challenges/${id(challengeId)}/audio-publication`, 'PUT', { publish }),
   duplicates: (uuid: string) => request<{id: string; title: string; similarity: number; distanceKm: number}[]>(`/admin/challenges/${id(uuid)}/duplicates`),
   universityMatches: (uuid: string) => request<T.Match[]>(`/admin/challenges/${id(uuid)}/university-matches`),
   merge: (uuid: string, originalId: string) => request<T.Review>(`/admin/challenges/${id(uuid)}/merge`, 'POST', {originalId}),
   classify: (uuid: string, category: T.Category) => request<T.Review>(`/admin/challenges/${id(uuid)}/classification`, 'PATCH', {category}),
   departments: (uuid: string) => request<Record<string,T.Faculty[]>>(`/organizations/${id(uuid)}/departments`),
+  ownDepartments: () => request<Record<string,(T.Faculty & {email: string})[]>>('/university/departments'),
+  organizations: (type: string, page: number) => request<T.Page<{id: string; name: string}>>('/admin/organizations'+query({type,page,size:20})),
+  governmentProjects: (page: number) => request<T.Page<Pick<T.Project,'id'|'title'|'status'>>>('/government/projects'+query({page,size:20})),
   replaceFaculty: (department: string, input: T.FacultyInput[]) => request<T.Faculty[]>(`/organizations/me/departments/${id(department)}/faculty`, 'PUT', input),
   inbox: (params: Paging & {assignmentResponse?: T.AssignmentResponse} = {}) => request<T.Page<T.Inbox>>('/university/inbox' + query(params)),
   provision: (input: {name: string; phone: string; role: T.Role; organizationId?: string}) => request<T.Account>('/users', 'POST', input),
   draft: (uuid: string) => request<{proposal: string; draft: boolean; aiStatus: string}>(`/challenges/${id(uuid)}/proposal-draft`, 'POST'),
+  pilots: (page:number) => request<T.Page<T.SponsorPilot>>('/sponsor-pilots'+query({page,size:20})),
+  pilotAction: (uuid:string, input:Record<string,unknown>) => request<T.SponsorPilot>('/sponsor-pilots/'+id(uuid),'POST',input),
   createProject: (uuid: string, input: T.Proposal) => request<T.Project>(`/challenges/${id(uuid)}/project`, 'POST', input),
   project: (uuid: string) => request<T.Project>(`/projects/${id(uuid)}`),
   editProject: (uuid: string, input: {proposalText?: string; impactSummary?: string}) => request<T.Project>(`/projects/${id(uuid)}`, 'PATCH', input),
@@ -67,8 +90,19 @@ export const api = {
   pledge: (uuid: string, input: T.Support) => request<T.SupportView>(`/projects/${id(uuid)}/pledges`, 'POST', input),
   industryProjects: (params: Paging = {}) => request<T.Page<T.Project>>('/industry/projects' + query(params)),
   matchedProblems: (params: Paging = {}) => request<T.Page<T.Project>>('/industry/matched-problems' + query(params)),
+  projectPledges: (uuid:string,page:number) => request<T.Page<T.Fulfillment>>('/projects/'+id(uuid)+'/pledges'+query({page,size:20})),
+  pledgeEntries: (uuid:string,page:number) => request<T.Page<T.PledgeEntry>>('/pledges/'+id(uuid)+'/entries'+query({page,size:20})),
+  pledgeMeasure: (uuid:string,quantity:string,unit:string) => request<T.Fulfillment>('/pledges/'+id(uuid)+'/measure','PUT',{quantity,unit}),
+  pledgeDelivery: (uuid:string,submissionKey:string,value:string,delivery?:string) => request<T.PledgeEntry>('/pledges/'+id(uuid)+'/deliveries'+(delivery?'/'+id(delivery)+'/receipts':''),'POST',{submissionKey,value}),
   industryPledges: (params: Paging = {}) => request<T.Page<T.SupportView>>('/industry/pledges' + query(params)),
   analytics: () => request<T.Dashboard>('/government/analytics'),
   notifications: (params: Paging = {}) => request<T.Page<T.Notification>>('/notifications' + query(params)),
   readNotification: (uuid: string) => request<T.Notification>(`/notifications/${id(uuid)}/read`, 'PATCH'),
+}
+
+function base64(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onerror = () => reject(new Error('Unable to read audio.')); reader.onload = () => resolve(String(reader.result).split(',')[1]); reader.readAsDataURL(file) })
+}
+export async function transcribeAudio(audio: Blob) {
+  return api.transcribe({audioBase64: await base64(audio), mimeType: audio.type.split(';')[0], language: 'en'})
 }

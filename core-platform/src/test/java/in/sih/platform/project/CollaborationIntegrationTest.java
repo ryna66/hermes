@@ -10,6 +10,8 @@ import in.sih.platform.pledge.*;
 import in.sih.platform.workflow.*;
 import java.util.*;
 import java.time.*;
+import jakarta.persistence.EntityManager;
+import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -35,6 +37,7 @@ class CollaborationIntegrationTest {
     @Autowired WorkflowService workflow; @Autowired FacultyProfileRepository faculty; @Autowired OrganizationRepository organizations;
     @Autowired NotificationRepository notifications; @Autowired ChallengeEventRepository events; @Autowired PledgeRepository pledges;
     @Autowired ProjectRepository projects;
+    @Autowired EntityManager em; @Autowired CollaborationService collaboration;
     @MockBean AiClient ai;
     User user(Role r){return users.findByPhone("900000000"+r.ordinal()).orElseThrow();}
     String token(Role r){return token(user(r));}
@@ -68,6 +71,31 @@ class CollaborationIntegrationTest {
         doReturn(new AiClient.Draft("Low",.1)).when(ai).draftProposal(anyString(),anyString(),anyString(),anyString(),anyList());
         assertEquals("TEMPLATE_FALLBACK",send(post(path),Role.UNIVERSITY,null,200).get("aiStatus").asText());
     }
+    @Test void draftLoadsOnlyAssignedUniversityFaculty() {
+        UUID challengeId=assigned();
+        User actor=user(Role.UNIVERSITY);
+        when(ai.draftProposal(anyString(),anyString(),anyString(),anyString(),anyList()))
+                .thenReturn(new AiClient.Draft("Draft",.9));
+        em.flush(); em.clear();
+        var stats=em.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        stats.setStatisticsEnabled(true); stats.clear();
+        assertEquals("GENERATED",collaboration.draft(challengeId,actor).aiStatus());
+        long loaded=stats.getEntityStatistics(FacultyProfile.class.getName()).getLoadCount();
+        System.out.printf("PERF draft sql=%d faculty=%d ai=1%n",stats.getPrepareStatementCount(),loaded);
+        assertEquals(3,loaded);
+        verify(ai,times(1)).draftProposal(anyString(),anyString(),anyString(),anyString(),anyList());
+    }
+    @Test void legacyLongReportRemainsReadableAndDoesNotSendInvalidProposalInput() throws Exception {
+        UUID id=assigned();
+        String original="d".repeat(10001);
+        challenges.findById(id).orElseThrow().setDescription(original);
+        var draft=send(post("/api/challenges/"+id+"/proposal-draft"),Role.UNIVERSITY,null,200);
+        assertEquals("TEMPLATE_FALLBACK",draft.get("aiStatus").asText());
+        assertTrue(draft.get("proposal").asText().contains(original));
+        assertEquals(original,send(get("/api/challenges/"+id),Role.UNIVERSITY,null,200).get("description").asText());
+        assertEquals("Stored report exceeds AI input limits; manual review required",challenges.findById(id).orElseThrow().getModerationReason());
+        verify(ai,never()).draftProposal(anyString(),anyString(),anyString(),anyString(),anyList());
+    }
     @Test
     @Transactional(propagation=org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
     void actorOrganizationCanBeReadAfterLookupTransactionEnds() {
@@ -88,7 +116,46 @@ class CollaborationIntegrationTest {
         send(post("/api/challenges/"+assignment+"/project"),r,Map.of("title","Second project","proposalText","Proposal","teamName","Team"),r==Role.UNIVERSITY?201:403);
         send(put(path+"/team"),r,Map.of("name","Team","members",List.of()),r==Role.UNIVERSITY?200:403);
         send(post(path+"/milestones"),r,Map.of("title","Prototype","description","Build","dueDate","2030-01-01","status","PENDING"),r==Role.UNIVERSITY?201:403);
-        send(post(path+"/pledges"),r,Map.of("supportType","EQUIPMENT","description","Sensors"),r==Role.INDUSTRY?201:403);
+        send(post(path+"/pledges"),r,Map.of("supportType","EQUIPMENT","description","Sensors","submissionKey",UUID.randomUUID()),r==Role.INDUSTRY?201:403);
+    }
+    @Test void evaluatedImpactCannotBeReplacedOrBlanked() throws Exception {
+        UUID id=project();
+        String path="/api/projects/"+id;
+        UUID challengeId=projects.findById(id).orElseThrow().getChallenge().getId();
+        send(patch(path),Role.UNIVERSITY,Map.of("impactSummary","Preliminary"),200);
+        send(post(path+"/pledges"),Role.INDUSTRY,Map.of("supportType","EQUIPMENT","description","Filters","submissionKey",UUID.randomUUID()),201);
+        send(post(path+"/milestones"),Role.UNIVERSITY,Map.of("title","Prototype","description","Bench test","dueDate","2030-01-01","status","COMPLETED","outcome","Tested"),201);
+        workflow.transition(challengeId,user(Role.UNIVERSITY),new WorkflowService.Command(ChallengeStatus.PROTOTYPE,null,null,null,null));
+        workflow.transition(challengeId,user(Role.GOVERNMENT),new WorkflowService.Command(ChallengeStatus.PILOT,"Approved",null,null,null));
+        workflow.transition(challengeId,user(Role.GOVERNMENT),new WorkflowService.Command(ChallengeStatus.DEPLOYED,"Deployed",null,null,null));
+        workflow.transition(challengeId,user(Role.GOVERNMENT),new WorkflowService.Command(ChallengeStatus.IMPACT_EVALUATED,null,null,null,"Government assessment"));
+        send(patch(path),Role.UNIVERSITY,Map.of("impactSummary","Overwrite"),409);
+        send(patch(path),Role.UNIVERSITY,Map.of("impactSummary",""),409);
+        send(patch(path),Role.UNIVERSITY,Map.of("proposalText","Revised proposal"),200);
+        assertEquals("Government assessment",projects.findById(id).orElseThrow().getImpactSummary());
+        assertEquals("Revised proposal",projects.findById(id).orElseThrow().getProposalText());
+    }
+    @Test void linkedProjectAndExistingProposalDraftRespectProjectAccess() throws Exception {
+        UUID id=project();
+        Project p=projects.findById(id).orElseThrow();
+        String path="/api/challenges/"+p.getChallenge().getId();
+        for (Role r:Role.values()) {
+            var detail=send(get(path),r,null,200);
+            if (r==Role.CITIZEN) assertFalse(detail.has("projectId"));
+            else assertEquals(id.toString(),detail.get("projectId").asText());
+            if(r!=Role.UNIVERSITY) send(post(path+"/proposal-draft"),r,null,403);
+        }
+        http.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.projectId").doesNotExist());
+        String saved=p.getProposalText();
+        var draft=send(post(path+"/proposal-draft"),Role.UNIVERSITY,null,200);
+        assertTrue(draft.get("draft").asBoolean());
+        assertEquals("TEMPLATE_FALLBACK",draft.get("aiStatus").asText());
+        assertEquals(saved,send(get("/api/projects/"+id),Role.UNIVERSITY,null,200).get("proposalText").asText());
+        var other=faculty.findAll().stream().map(FacultyProfile::getOrganization)
+                .filter(o->!o.getId().equals(p.getUniversity().getId())).findFirst().orElseThrow();
+        user(Role.UNIVERSITY).setOrganization(other);
+        assertFalse(send(get(path),Role.UNIVERSITY,null,200).has("projectId"));
+        send(post(path+"/proposal-draft"),Role.UNIVERSITY,null,403);
     }
     @Test void teamMembershipMilestonesAndPrototypeEvidence()throws Exception {
         UUID id=project();String path="/api/projects/"+id;
@@ -104,7 +171,7 @@ class CollaborationIntegrationTest {
         String mp=path+"/milestones/"+m.get("id").asText();
         send(patch(mp),Role.UNIVERSITY,Map.of("title","Prototype","description","Built","dueDate","2030-01-01","status","COMPLETED"),400);
         var done=send(patch(mp),Role.UNIVERSITY,Map.of("title","Prototype","description","Built","dueDate","2030-01-01","status","COMPLETED","outcome","Working filter tested"),200);assertFalse(done.get("completedAt").isNull());
-        send(post(path+"/pledges"),Role.INDUSTRY,Map.of("supportType","PILOT_SITE","description","Factory site"),201);
+        send(post(path+"/pledges"),Role.INDUSTRY,Map.of("supportType","PILOT_SITE","description","Factory site","submissionKey",UUID.randomUUID()),201);
         workflow.genericTransition(projects.findById(id).orElseThrow().getChallenge().getId(),user(Role.UNIVERSITY),new WorkflowService.Command(ChallengeStatus.PROTOTYPE,null,null,null,null));
     }
     @Test void fundingValidationFirstPledgeAndAnalytics()throws Exception {
@@ -116,10 +183,10 @@ class CollaborationIntegrationTest {
         UUID id=project();String path="/api/projects/"+id+"/pledges";long eventCount=events.count();
         send(post(path),Role.INDUSTRY,Map.of("supportType","FUNDING","description","Grant"),400);
         send(post(path),Role.INDUSTRY,Map.of("supportType","FUNDING","description","Grant","amount",-1,"currency","INR"),400);
-        send(post(path),Role.INDUSTRY,Map.of("supportType","FUNDING","description","Grant","amount",100,"currency","INR"),201);
+        send(post(path),Role.INDUSTRY,Map.of("supportType","FUNDING","description","Grant","amount",100,"currency","INR","submissionKey",UUID.randomUUID()),201);
         assertEquals(eventCount+1,events.count());
         assertTrue(notifications.findAll().stream().anyMatch(n->n.getRecipient().getId().equals(user(Role.INDUSTRY).getId())));
-        for(String type:List.of("EQUIPMENT","MENTORSHIP","PILOT_SITE"))send(post(path),Role.INDUSTRY,Map.of("supportType",type,"description","Support"),201);
+        for(String type:List.of("EQUIPMENT","MENTORSHIP","PILOT_SITE"))send(post(path),Role.INDUSTRY,Map.of("supportType",type,"description","Support","submissionKey",UUID.randomUUID()),201);
         assertEquals(eventCount+1,events.count());
         assertEquals(initialPledges+4,send(get("/api/industry/pledges"),Role.INDUSTRY,null,200).get("totalElements").asLong());
         var dashboard=send(get("/api/government/analytics"),Role.GOVERNMENT,null,200);
@@ -137,7 +204,7 @@ class CollaborationIntegrationTest {
         UUID first=project(), second=project();
         var m=send(post("/api/projects/"+first+"/milestones"),Role.UNIVERSITY,Map.of("title","Build","description","Build","dueDate","2030-01-01","status","PENDING"),201);
         send(patch("/api/projects/"+second+"/milestones/"+m.get("id").asText()),Role.UNIVERSITY,Map.of("title","Build","description","Build","dueDate","2030-01-01","status","PENDING"),403);
-        var createdPledge=send(post("/api/projects/"+first+"/pledges"),Role.INDUSTRY,Map.of("supportType","MENTORSHIP","description","Training"),201);
+        var createdPledge=send(post("/api/projects/"+first+"/pledges"),Role.INDUSTRY,Map.of("supportType","MENTORSHIP","description","Training","submissionKey",UUID.randomUUID()),201);
         User industry=user(Role.INDUSTRY);industry.setOrganization(organizations.findAll().stream().filter(o->o.getType()==OrganizationType.INDUSTRY&&!o.getId().equals(industry.getOrganization().getId())).findFirst().orElseThrow());
         var expectedIds=pledges.findAll().stream()
                 .filter(p->p.getIndustryOrganization().getId().equals(industry.getOrganization().getId()))

@@ -44,6 +44,7 @@ class WorkflowServiceTest {
         challenge.setAssignedUniversity(university); challenge.setAssignmentResponse(AssignmentResponse.ACCEPTED);
         project = id(new Project()); project.setUniversity(university); project.setProposalText("Proposal");
         when(challenges.findById(challenge.getId())).thenReturn(Optional.of(challenge));
+        when(challenges.findByIdInOrderByIdAsc(List.of(challenge.getId()))).thenReturn(List.of(challenge));
         when(organizations.findById(university.getId())).thenReturn(Optional.of(university));
         when(projects.findByChallengeId(challenge.getId())).thenReturn(Optional.of(project));
     }

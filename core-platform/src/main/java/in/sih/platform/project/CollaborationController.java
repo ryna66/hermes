@@ -28,10 +28,17 @@ public class CollaborationController {
     public ProgressView add(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Progress input){return service.progress(id,null,actor(jwt),input);}
     @PatchMapping("/api/projects/{id}/milestones/{milestoneId}") @PreAuthorize("hasRole('UNIVERSITY')")
     public ProgressView progress(@PathVariable UUID id,@PathVariable UUID milestoneId,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Progress input){return service.progress(id,milestoneId,actor(jwt),input);}
-    @PostMapping("/api/projects/{id}/pledges") @ResponseStatus(org.springframework.http.HttpStatus.CREATED) @PreAuthorize("hasRole('INDUSTRY')")
-    public SupportView pledge(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Support input){return service.pledge(id,actor(jwt),input);}
+    @PostMapping("/api/projects/{id}/pledges") @PreAuthorize("hasRole('INDUSTRY')")
+    public org.springframework.http.ResponseEntity<SupportView> pledge(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Support input){
+        var result=service.pledge(id,actor(jwt),input);
+        return org.springframework.http.ResponseEntity.status(result.replay()?org.springframework.http.HttpStatus.OK:org.springframework.http.HttpStatus.CREATED).body(result.pledge());
+    }
     @GetMapping({"/api/industry/projects","/api/industry/matched-problems"}) @PreAuthorize("hasRole('INDUSTRY')")
     public Page<View> matched(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return service.matched(actor(jwt),page,size);}
+    @GetMapping("/api/government/projects") @PreAuthorize("hasRole('GOVERNMENT')")
+    public Page<ProjectEntry> directory(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
+        return service.directory(actor(jwt),page,size);
+    }
     @GetMapping("/api/industry/pledges") @PreAuthorize("hasRole('INDUSTRY')")
     public Page<SupportView> pledges(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return service.pledges(actor(jwt),page,size);}
 }

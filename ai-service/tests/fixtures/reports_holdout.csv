@@ -1,0 +1,29 @@
+incident,category,title,description
+well,WATER_SANITATION,Hand pump water smells of diesel,Families near the railway colony say the hand pump gives off a fuel smell.
+well,WATER_SANITATION,Fuel odour from colony hand pump,Water drawn at the railway colony pump smells like petroleum.
+drain,WATER_SANITATION,Open drain floods the lane,Dirty water from an uncovered channel reaches homes in the railway colony.
+drain,WATER_SANITATION,Overflow from roadside gutter,The railway colony lane fills with wastewater when the open gutter spills.
+medicine,HEALTH,Primary clinic has no insulin,Patients with diabetes cannot collect insulin at the railway colony health centre.
+medicine,HEALTH,Insulin stock exhausted,The local health centre has run out of diabetes injections for patients.
+ambulance,HEALTH,Clinic ambulance cannot start,The railway colony health centre vehicle for emergency transfers has a dead engine.
+ambulance,HEALTH,Emergency transport vehicle broken,Patients cannot be transferred from the local clinic because its ambulance will not run.
+roof,EDUCATION,Classroom roof leaks in rain,Pupils at the railway colony school sit under dripping ceiling panels.
+roof,EDUCATION,Rain enters school classroom,The roof over a classroom at the local school lets water onto desks.
+desks,EDUCATION,School lacks desks for new pupils,Children at the railway colony school sit on the floor during lessons.
+desks,EDUCATION,Pupils have no classroom furniture,The local school has too few desks so students work on the floor.
+seed,AGRICULTURE,Seed packets failed to germinate,Farmers near the railway colony report that newly supplied millet seed did not sprout.
+seed,AGRICULTURE,Millet sowing produced no shoots,The distributed crop seed planted by nearby growers has not germinated.
+fence,AGRICULTURE,Goats enter the vegetable plots,A broken fence lets animals into the railway colony community farm.
+fence,AGRICULTURE,Community farm boundary damaged,Vegetables at the local growing plots are eaten by goats through a fence gap.
+dump,ENVIRONMENT,Illegal rubble dumped by rail line,Construction debris has been tipped beside the railway colony footpath.
+dump,ENVIRONMENT,Building waste piled along tracks,Residents found discarded bricks and concrete beside the colony walkway.
+noise,ENVIRONMENT,Night machinery noise near homes,Industrial equipment beside the railway colony runs loudly past midnight.
+noise,ENVIRONMENT,Residents disturbed by late factory noise,The colony hears heavy machinery operating throughout the night.
+stairs,INFRASTRUCTURE,Station steps have broken handrail,The stairway from the railway colony to the platform lacks a safe railing.
+stairs,INFRASTRUCTURE,Platform staircase rail missing,Commuters cannot hold the damaged banister on the colony station stairs.
+crossing,INFRASTRUCTURE,Level crossing barrier stuck open,The railway colony road gate remains raised while trains pass.
+crossing,INFRASTRUCTURE,Train crossing gate does not close,Traffic at the colony crossing is unprotected because the barrier stays up.
+ration,OTHER,Ration office closes before posted hours,Families at the railway colony cannot collect their food entitlement in the afternoon.
+ration,OTHER,Food distribution counter shuts early,The local ration desk turns away residents before its advertised closing time.
+permit,OTHER,Street vendor permits delayed,Applicants at the railway colony civic office have waited weeks for vending licences.
+permit,OTHER,No decision on market stall licences,The local office has not issued permits requested by street sellers.

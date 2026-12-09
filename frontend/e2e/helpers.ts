@@ -55,7 +55,7 @@ export function uniqueTitle(label = 'Contaminated borewell water in Gumla') {
   return `${label} ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-export async function submitReport(page: Page, title: string, latitude = '23.044') {
+export async function submitReport(page: Page, title: string, latitude = '23.044', audio?: Buffer) {
   await page.goto('/submit')
   await page.getByLabel('Title', { exact: true }).fill(title)
   await page.getByLabel('Description', { exact: true }).fill('Unsafe borewell drinking water in Gumla poses a public health risk. Villagers need water testing and filtration.')
@@ -65,6 +65,15 @@ export async function submitReport(page: Page, title: string, latitude = '23.044
   // permission or external tile-server dependency is needed.
   await page.getByLabel('Latitude', { exact: true }).fill(latitude)
   await page.getByLabel('Longitude', { exact: true }).fill('84.542')
+  if (audio) {
+    await page.getByLabel('Upload audio').setInputFiles({name:'note.wav', mimeType:'audio/wav', buffer:audio})
+    await expect(page.getByLabel('Allow visitors to play this recording after validation')).not.toBeChecked()
+    const preview = page.getByRole('region', {name:'Public preview'})
+    await expect(preview).toContainText(title)
+    await expect(preview).toContainText('Gumla')
+    await expect(preview).toContainText('Private to you and moderators')
+    await expect(preview).not.toContainText(latitude)
+  }
   await page.getByRole('button', { name: 'Submit challenge', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Challenge submitted', exact: true })).toBeVisible()
   const href = await page.getByRole('link', { name: 'View your challenge', exact: true }).getAttribute('href')
@@ -82,7 +91,9 @@ export async function findReport(page: Page, title: string, href: string, kind: 
     const link = page.getByRole('link', { name: title, exact: true }).and(page.locator(`a[href="${href}"]`))
     if (await link.count()) {
       await expect(link).toBeVisible()
-      return kind === 'own' ? main.getByRole('listitem').filter({ has: link }) : main.getByRole('article').filter({ has: link })
+      const container = link.locator(kind === 'own' ? 'xpath=ancestor::li[1]' : 'xpath=ancestor::article[1]')
+      await expect(container).toHaveCount(1)
+      return container
     }
     if (!(await next.isEnabled())) throw new Error(`Report from this run was not found in ${kind} pages`)
     await next.click()
@@ -93,10 +104,12 @@ export async function detailValue(page: Page, label: string, value: string) {
   await expect(page.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]')).toHaveText(value)
 }
 
-export async function move(page: Page, target: string, reason?: string) {
+export async function move(page: Page, target: string, reason?: string, category?: string) {
   await page.getByRole('button', { name: `Move to ${target}`, exact: true }).click()
   const form = page.locator('form').filter({ has: page.getByRole('heading', { name: `Move to ${target}`, exact: true }) })
-  if (reason) await form.getByLabel('Reason (required)', { exact: true }).fill(reason)
+  await expect(form).toBeVisible()
+  if (category) await form.locator('select[name="category"]').selectOption(category)
+  if (reason) await form.locator('textarea[name="reason"]').fill(reason)
   await form.getByRole('button', { name: 'Submit action', exact: true }).click()
   await expect(form).toHaveCount(0)
 }

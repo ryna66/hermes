@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api, ApiError } from './api'
@@ -10,11 +10,12 @@ import PledgeForm from './PledgeForm'
 import { ProjectWorkspace } from './university-pages'
 import type { Dashboard, Detail, Page, Project, Role, Status, SupportView } from './types'
 
+beforeEach(() => {vi.spyOn(api,'governmentProjects').mockResolvedValue(page([]));vi.spyOn(api,'pendingFollowUps').mockResolvedValue(page([]))})
 afterEach(() => vi.restoreAllMocks())
 const project: Project={id:'p1',challengeId:'c1',universityId:'org1',title:'Water project',proposalText:null,impactSummary:'Safer water',status:'PROPOSAL_CREATED',team:null,milestones:[{id:'m1',title:'Survey',description:'Visit site',dueDate:'2026-12-01',status:'COMPLETED',outcome:'Survey completed',completedAt:'2026-11-16T00:00:00Z'}]}
 const pledge: SupportView={id:'s1',projectId:'p1',industryOrganizationId:'i1',supportType:'FUNDING',amount:100,currency:'INR',description:'Repair support'}
-const detail: Detail={id:'c1',title:'Water report',description:'Repair borewell',district:'Gumla',latitude:23,longitude:84,category:'WATER_SANITATION',affectedPeople:12,status:'PROPOSAL_CREATED',hasPhoto:false,hasAudio:false,fixedConfirmedAt:null,createdAt:'2026-11-01T00:00:00Z',aiStatus:'ENRICHED',timeline:[],allowedTransitions:['INDUSTRY_CONNECTED']}
-const empty: Dashboard={byStatus:{},byCategory:{},byDistrict:{},open:0,resolved:0,rejected:0,universityParticipation:{},industryPledges:{},pledgesByType:{},fundingByCurrency:{},averageStageSeconds:{},stageSamples:{},uniqueIncidents:0}
+const detail: Detail={id:'c1',title:'Water report',description:'Repair borewell',district:'Gumla',latitude:23,longitude:84,category:'WATER_SANITATION',affectedPeople:12,status:'PROPOSAL_CREATED',hasPhoto:false,hasAudio:false,fixedConfirmedAt:null,createdAt:'2026-11-01T00:00:00Z',aiStatus:'ENRICHED',timeline:[],allowedTransitions:['INDUSTRY_CONNECTED'],nextAction:{responsibleRole:'ADMIN',instruction:'Review the report.',deadline:null}}
+const empty: Dashboard={byStatus:{},byCategory:{},byDistrict:{},open:0,resolved:0,rejected:0,universityParticipation:{},industryPledges:{},pledgesByType:{},fundingByCurrency:{},averageStageSeconds:{},stageSamples:{},uniqueIncidents:0,uniqueIncidentsByDistrict:{},industryNames:{}}
 function page<T>(content:T[],last=true): Page<T> {return {content,last,number:0,size:20,totalElements:content.length,totalPages:last ? 1 : 2}}
 function change(label: string, value: string) {fireEvent.change(screen.getByLabelText(label),{target:{value}})}
 function show(element: ReactNode,role: Role='INDUSTRY',path='/industry') {
@@ -35,19 +36,37 @@ describe('pledge form',() => {
   })
   it('submits funding and refreshes after success',async() => {
     const {pledgeCall,saved}=form();change('Support description',' Repair support ');change('Amount','123.45');change('Currency','INR');submitPledge()
-    await screen.findByText('Pledge recorded.');expect(pledgeCall).toHaveBeenCalledWith('p1',{supportType:'FUNDING',amount:123.45,currency:'INR',description:'Repair support'});expect(saved).toHaveBeenCalledOnce();expect(screen.getByLabelText('Amount')).toHaveProperty('value','')
+    await screen.findByText('Pledge recorded.');expect(pledgeCall).toHaveBeenCalledWith('p1',expect.objectContaining({supportType:'FUNDING',amount:123.45,currency:'INR',description:'Repair support',submissionKey:expect.any(String)}));expect(saved).toHaveBeenCalledOnce();expect(screen.getByLabelText('Amount')).toHaveProperty('value','')
   })
   it.each(['IN_KIND','MENTORSHIP'])('omits funding fields after switching to %s',async supportType => {
     const {pledgeCall}=form();change('Amount','100');change('Currency','INR');change('Support type',supportType);expect(screen.queryByLabelText('Amount')).toBeNull();change('Support description','Research support');submitPledge()
-    await screen.findByText('Pledge recorded.');expect(pledgeCall).toHaveBeenCalledWith('p1',{supportType,description:'Research support'})
+    await screen.findByText('Pledge recorded.');expect(pledgeCall).toHaveBeenCalledWith('p1',expect.objectContaining({supportType,description:'Research support',submissionKey:expect.any(String)}))
   })
   it('preserves fields on backend errors and distinguishes post-save refresh errors',async() => {
     const saved=vi.fn().mockRejectedValue(new Error('Offline'));const {pledgeCall}=form(saved);pledgeCall.mockRejectedValueOnce(new ApiError(409,{message:'Project is unavailable'}))
     change('Support type','MENTORSHIP');change('Support description','Research support');submitPledge();await screen.findByText('Project is unavailable');expect(screen.getByLabelText('Support description')).toHaveProperty('value','Research support')
-    submitPledge();await screen.findByText(/Pledge recorded, but the project could not be refreshed/);expect(pledgeCall).toHaveBeenCalledTimes(2);expect(screen.getByLabelText('Support description')).toHaveProperty('value','')
+    const firstKey=pledgeCall.mock.calls[0][1].submissionKey
+    submitPledge();await screen.findByText(/Pledge recorded, but the project could not be refreshed/);expect(pledgeCall).toHaveBeenCalledTimes(2);expect(pledgeCall.mock.calls[1][1].submissionKey).toBe(firstKey);expect(screen.getByLabelText('Support description')).toHaveProperty('value','')
+    change('Support description','Another pledge');submitPledge();await waitFor(()=>expect(pledgeCall).toHaveBeenCalledTimes(3));expect(pledgeCall.mock.calls[2][1].submissionKey).not.toBe(firstKey)
   })
 })
 describe('industry pages',() => {
+  it('pages pending government reports, links to review and removes reviewed rows on refresh',async()=>{
+    vi.spyOn(api,'analytics').mockResolvedValue(empty)
+    const queue=vi.mocked(api.pendingFollowUps).mockResolvedValueOnce(page([{id:'f1',challengeId:'c1',title:'Recurring leak',district:'Gumla',reportedAt:'2026-11-25T12:00:00Z'}],false))
+    show(<GovernmentAnalytics/>,'GOVERNMENT','/government')
+    const link=await screen.findByRole('link',{name:'Recurring leak'});expect(link.getAttribute('href')).toBe('/challenges/c1')
+    queue.mockResolvedValueOnce({...page([{id:'f2',challengeId:'c2',title:'Broken again',district:'Ranchi',reportedAt:'2026-11-25T12:01:00Z'}]),number:1})
+    fireEvent.click(screen.getByRole('button',{name:'Next pending reports'}));await screen.findByRole('link',{name:'Broken again'});expect(queue).toHaveBeenLastCalledWith(1)
+    queue.mockResolvedValue({...page([]),number:1});fireEvent.click(screen.getByRole('button',{name:'Refresh issue reports'}))
+    await screen.findByText('No issue reports awaiting review.');expect(screen.queryByRole('link',{name:'Broken again'})).toBeNull()
+    expect(screen.getByText(/This lifecycle count can include later citizen concerns/)).toBeTruthy()
+  })
+  it('keeps government analytics readable when the pending queue fails and offers retry',async()=>{
+    vi.spyOn(api,'analytics').mockResolvedValue(empty);const queue=vi.mocked(api.pendingFollowUps).mockRejectedValueOnce(new Error('Queue unavailable'))
+    show(<GovernmentAnalytics/>,'GOVERNMENT','/government');await screen.findByText('Queue unavailable');expect(await screen.findByRole('table',{name:'Report totals and outcomes'})).toBeTruthy()
+    queue.mockResolvedValue(page([]));fireEvent.click(screen.getByRole('button',{name:'Refresh issue reports'}));await screen.findByText('No issue reports awaiting review.')
+  })
   it('separates first-pledge and already-supported projects with details and own pledges',async() => {
     vi.spyOn(api,'industryProjects').mockResolvedValue(page([project,{...project,id:'p2',title:'Supported project',status:'INDUSTRY_CONNECTED'}]));vi.spyOn(api,'industryPledges').mockResolvedValue(page([pledge]));show(<IndustryDashboard/>)
     const ready=await screen.findByRole('link',{name:'Water project'});expect(ready.getAttribute('href')).toBe('/projects/p1');expect(screen.getByRole('link',{name:'Supported project'}).getAttribute('href')).toBe('/projects/p2')
@@ -65,7 +84,7 @@ describe('industry pages',() => {
   it('shows industry-facing project fields, permits additional pledges and refreshes status',async() => {
     const load=vi.spyOn(api,'project').mockResolvedValue({...project,status:'INDUSTRY_CONNECTED'});vi.spyOn(api,'challenge').mockResolvedValue({...detail,status:'INDUSTRY_CONNECTED',allowedTransitions:[]});const post=vi.spyOn(api,'pledge').mockResolvedValue(pledge)
     show(<IndustryDashboard/>,'INDUSTRY','/projects/p1');await screen.findByText('Safer water',{exact:false});expect(screen.getByText('Survey completed',{exact:false})).toBeTruthy();expect(screen.queryByRole('heading',{name:'Proposal'})).toBeNull();expect(screen.queryByText('Save team')).toBeNull()
-    change('Support type','MENTORSHIP');change('Support description','Research support');submitPledge();await screen.findByText('Pledge recorded.');expect(post).toHaveBeenCalledWith('p1',{supportType:'MENTORSHIP',description:'Research support'});await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    change('Support type','MENTORSHIP');change('Support description','Research support');submitPledge();await screen.findByText('Pledge recorded.');expect(post).toHaveBeenCalledWith('p1',expect.objectContaining({supportType:'MENTORSHIP',description:'Research support',submissionKey:expect.any(String)}));await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
   })
 })
 describe('government analytics',() => {
@@ -78,17 +97,17 @@ describe('government analytics',() => {
     const {container}=render(<CountChart title="Zero chart" counts={{SUBMITTED:0,VALIDATED:0}}/>);expect(screen.getByRole('figure',{name:'Zero chart'})).toBeTruthy();expect(container.querySelector('svg')).toBeTruthy()
   })
   it('renders counts, sorted districts, global unique incidents and outcome samples',async() => {
-    vi.spyOn(api,'analytics').mockResolvedValue({...empty,byStatus:{SUBMITTED:3,DEPLOYED:2},byCategory:{HEALTH:5},byDistrict:{Gumla:1,Ranchi:4},uniqueIncidents:4,open:3,resolved:2,universityParticipation:{org1:2},industryPledges:{i1:1},pledgesByType:{FUNDING:1},fundingByCurrency:{INR:100},averageStageSeconds:{SUBMITTED:12.5},stageSamples:{SUBMITTED:2}})
+    vi.spyOn(api,'analytics').mockResolvedValue({...empty,byStatus:{SUBMITTED:3,DEPLOYED:2},byCategory:{HEALTH:4,UNCATEGORIZED:1},uniqueIncidentsByDistrict:{Gumla:1,Ranchi:3},industryNames:{i1:"Pilot partner"},byDistrict:{Gumla:1,Ranchi:4},uniqueIncidents:4,open:3,resolved:2,universityParticipation:{org1:2},industryPledges:{i1:1},pledgesByType:{FUNDING:1},fundingByCurrency:{INR:100},averageStageSeconds:{SUBMITTED:12.5},stageSamples:{SUBMITTED:2}})
     show(<GovernmentAnalytics/>,'GOVERNMENT','/government');const districts=await screen.findByRole('table',{name:'Districts by report count'});const rows=within(districts).getAllByRole('row');expect(rows[1].textContent).toBe('Ranchi4');expect(rows[2].textContent).toBe('Gumla1')
-    expect(within(districts).getByRole('link',{name:'Ranchi'}).getAttribute('href')).toBe('/explore?district=Ranchi');expect(screen.getByText(/Unique incidents across all districts: 4/)).toBeTruthy()
+    expect(within(districts).getByRole('link',{name:'Ranchi'}).getAttribute('href')).toBe('/explore?district=Ranchi');expect(screen.getByRole('table',{name:'Unique incidents by district'}).textContent).toContain('Ranchi3');expect(screen.getByText('Pilot partner')).toBeTruthy();expect(screen.getByRole('link',{name:'UNCATEGORIZED'}).getAttribute('href')).toBe('/explore?category=UNCATEGORIZED')
     const totals=screen.getByRole('table',{name:'Report totals and outcomes'});expect(within(totals).getByText('Unique incidents').closest('tr')?.textContent).toBe('Unique incidents4');expect(within(totals).getByText('Total reports').closest('tr')?.textContent).toBe('Total reports5')
     expect(screen.getByRole('table',{name:'Completed lifecycle stage visits'}).textContent).toContain('SUBMITTED12.52');expect(screen.getByRole('table',{name:'Funding by currency'}).textContent).toContain('INR100')
     expect(screen.getByRole('link',{name:'org1'}).getAttribute('href')).toBe('/universities/org1/departments')
   })
   it('retries analytics failures and resolves project drill-down links',async() => {
-    const analytics=vi.spyOn(api,'analytics').mockRejectedValueOnce(new ApiError(503,{message:'Analytics unavailable'})).mockResolvedValue(empty);const lookup=vi.spyOn(api,'project').mockResolvedValue(project);show(<GovernmentAnalytics/>,'GOVERNMENT','/government')
+    const analytics=vi.spyOn(api,'analytics').mockRejectedValueOnce(new ApiError(503,{message:'Analytics unavailable'})).mockResolvedValue(empty);const lookup=vi.mocked(api.governmentProjects).mockResolvedValueOnce(page([],false)).mockResolvedValue(page([project]));show(<GovernmentAnalytics/>,'GOVERNMENT','/government')
     await screen.findByText('Analytics unavailable');fireEvent.click(screen.getByText('Refresh analytics'));await screen.findByText('Unique incidents');expect(analytics).toHaveBeenCalledTimes(2)
-    change('Project ID',' p1 ');fireEvent.click(screen.getByRole('button',{name:'Find project'}));expect((await screen.findByRole('link',{name:'Open Water project'})).getAttribute('href')).toBe('/projects/p1');expect(lookup).toHaveBeenCalledWith('p1')
+    fireEvent.click(screen.getByRole('button',{name:'Next projects'}));expect((await screen.findByRole('link',{name:'Open Water project'})).getAttribute('href')).toBe('/projects/p1');expect(lookup).toHaveBeenCalledWith(1)
   })
   it.each(['PILOT','DEPLOYED','IMPACT_EVALUATED'] as Status[])('runs only the allowed %s action from a project page',async target => {
     const load=vi.spyOn(api,'project').mockResolvedValue({...project,status:'PROTOTYPE',proposalText:'Research proposal'});const challenge=vi.spyOn(api,'challenge').mockResolvedValue({...detail,allowedTransitions:[target]});const transition=vi.spyOn(api,'transition').mockResolvedValue({...detail,status:target})

@@ -6,16 +6,30 @@ import { AuthContext } from './auth-context'
 import { DepartmentProfile, ProjectWorkspace, UniversityInbox } from './university-pages'
 import type { Detail, Inbox, Page, Project, Role } from './types'
 afterEach(() => vi.restoreAllMocks())
-const item: Inbox={id:'c1',title:'Water report',description:'Repair borewell',status:'ASSIGNED',category:'WATER_SANITATION',assignmentResponse:'PENDING',responseDeadline:'2026-11-20T00:00:00Z',overdue:false,projectId:null}
+const item: Inbox={hasAudio:true,id:'c1',title:'Water report',description:'Repair borewell',status:'ASSIGNED',category:'WATER_SANITATION',assignmentResponse:'PENDING',responseDeadline:'2026-11-20T00:00:00Z',overdue:false,projectId:null,nextAction:{responsibleRole:'UNIVERSITY',instruction:'The assigned university should accept or decline the assignment.',deadline:'2026-11-20T00:00:00Z'}}
 const project: Project={id:'p1',challengeId:'c1',universityId:'org1',title:'Water project',proposalText:'Survey and repair',impactSummary:null,status:'INDUSTRY_CONNECTED',team:{id:'t1',name:'Water team',members:[]},milestones:[]}
-const detail: Detail={...item,district:'Gumla',latitude:23,longitude:84,affectedPeople:12,hasPhoto:false,hasAudio:false,fixedConfirmedAt:null,createdAt:'2026-11-01T00:00:00Z',aiStatus:'ENRICHED',timeline:[],allowedTransitions:['PROTOTYPE']}
+const detail: Detail={...item,projectId:project.id,district:'Gumla',latitude:23,longitude:84,affectedPeople:12,hasPhoto:false,hasAudio:false,fixedConfirmedAt:null,createdAt:'2026-11-01T00:00:00Z',aiStatus:'ENRICHED',timeline:[],allowedTransitions:['PROTOTYPE']}
 function page<T>(content:T[],last=true): Page<T> {return {content,last,number:0,size:20,totalElements:content.length,totalPages:last ? 1 : 2}}
 function show(path='/university/inbox',role: Role | null='UNIVERSITY') {
-  render(<AuthContext.Provider value={{user:role ? {id:'u1',name:'University user',role} : null,loading:false,login:async()=>{},logout:()=>{}}}><MemoryRouter initialEntries={[path]}><Routes><Route path="/university/inbox" element={<UniversityInbox/>}/><Route path="/universities/:id/departments" element={<DepartmentProfile/>}/><Route path="/projects/:id" element={<ProjectWorkspace/>}/></Routes></MemoryRouter></AuthContext.Provider>)
+  render(<AuthContext.Provider value={{user:role ? {id:'u1',name:'University user',role,organizationId:'org1'} : null,loading:false,login:async()=>{},logout:()=>{}}}><MemoryRouter initialEntries={[path]}><Routes><Route path="/university/inbox" element={<UniversityInbox/>}/><Route path="/universities/:id/departments" element={<DepartmentProfile/>}/><Route path="/projects/:id" element={<ProjectWorkspace/>}/></Routes></MemoryRouter></AuthContext.Provider>)
 }
 function change(label: string, value: string) {fireEvent.change(screen.getByLabelText(label),{target:{value}})}
 function workspace(role: Role='UNIVERSITY',p=project) {vi.spyOn(api,'project').mockResolvedValue(p);vi.spyOn(api,'challenge').mockResolvedValue(detail);show('/projects/p1',role)}
 describe('university inbox',() => {
+  it('explains an expired pending response and disables university acceptance',async()=>{
+    vi.spyOn(api,'inbox').mockResolvedValue(page([{...item,overdue:true,nextAction:{responsibleRole:'ADMIN',instruction:'The response deadline passed; review and recall or reassign the assignment.',deadline:item.responseDeadline}}]))
+    show();expect(await screen.findByText('The response deadline passed; review and recall or reassign the assignment.')).toBeTruthy()
+    expect(screen.getByText('Responsible role: ADMIN')).toBeTruthy()
+    expect(screen.getByRole('button',{name:'Accept assignment'}).closest('fieldset')).toHaveProperty('disabled',true)
+    expect(screen.getByText(/Action deadline:/).querySelector('time')?.dateTime).toBe(item.responseDeadline)
+  })
+  it('offers proposal preparation for an accepted assignment past its response deadline',async()=>{
+    vi.spyOn(api,'inbox').mockResolvedValue(page([{...item,assignmentResponse:'ACCEPTED',nextAction:{responsibleRole:'UNIVERSITY',instruction:'Prepare and review the proposal, then save it to create the project.',deadline:null}}]))
+    show();await screen.findByRole('button',{name:'Create project'})
+    expect(screen.getByText('Prepare and review the proposal, then save it to create the project.')).toBeTruthy()
+    expect(screen.queryByText(/Action deadline:/)).toBeNull()
+    expect(screen.queryByRole('button',{name:'Accept assignment'})).toBeNull()
+  })
   it('requires a nonblank decline reason and refreshes after declining',async() => {
     const inbox=vi.spyOn(api,'inbox').mockResolvedValue(page([item]));const respond=vi.spyOn(api,'respond').mockResolvedValue(detail);show()
     await screen.findByText('Decline assignment');const form=screen.getByText('Decline assignment').closest('form')!
@@ -27,8 +41,25 @@ describe('university inbox',() => {
   })
   it('accepts assignments and exposes proposal creation',async() => {
     const inbox=vi.spyOn(api,'inbox').mockResolvedValue(page([item]));const respond=vi.spyOn(api,'respond').mockResolvedValue(detail);show();await screen.findByText('Accept assignment')
-    inbox.mockResolvedValue(page([{...item,assignmentResponse:'ACCEPTED'}]));fireEvent.click(screen.getByText('Accept assignment'))
-    await screen.findByText('Create project');expect(respond).toHaveBeenCalledWith('c1','ACCEPTED',undefined)
+    expect(screen.getByText(item.nextAction.instruction)).toBeTruthy()
+    inbox.mockResolvedValue(page([{...item,assignmentResponse:'ACCEPTED',nextAction:{responsibleRole:'UNIVERSITY',instruction:'Prepare and review the proposal, then save it to create the project.',deadline:null}}]));fireEvent.click(screen.getByText('Accept assignment'))
+    await screen.findByText('Create project');expect(screen.getByText('Prepare and review the proposal, then save it to create the project.')).toBeTruthy();expect(screen.getByText(/ASSIGNED — ACCEPTED/)).toBeTruthy();expect(screen.queryByText(item.nextAction.instruction)).toBeNull();expect(respond).toHaveBeenCalledWith('c1','ACCEPTED',undefined)
+  })
+  it('keeps the selected filter when an earlier inbox refresh finishes late',async() => {
+    let pendingCalls=0;let finishPending:((result:Page<Inbox>)=>void)|undefined
+    vi.spyOn(api,'inbox').mockImplementation(({assignmentResponse}={}) => {
+      if(assignmentResponse==='ACCEPTED')return Promise.resolve(page([{...item,assignmentResponse:'ACCEPTED'}]))
+      if(++pendingCalls===1)return Promise.resolve(page([item]))
+      return new Promise(resolve => {finishPending=resolve})
+    })
+    vi.spyOn(api,'respond').mockResolvedValue(detail);show()
+    fireEvent.click(await screen.findByText('Accept assignment'))
+    await waitFor(()=>expect(finishPending).toBeDefined())
+    change('Assignment response','ACCEPTED')
+    await screen.findByRole('button',{name:'Create project'})
+    finishPending?.(page([item]))
+    await waitFor(()=>expect(screen.queryByText(/ASSIGNED — PENDING/)).toBeNull())
+    expect(screen.getByRole('button',{name:'Create project'})).toBeTruthy()
   })
   it('sends response filters and pagination and marks overdue assignments',async() => {
     const inbox=vi.spyOn(api,'inbox').mockResolvedValue(page([{...item,overdue:true}],false));show()
@@ -55,26 +86,57 @@ describe('university inbox',() => {
   })
 })
 describe('department profiles',() => {
-  const faculty=[{id:'f1',name:'Dr Water',expertiseTags:['water'],bio:'Researcher'},{id:'f2',name:'Dr Health',expertiseTags:['health'],bio:'Teacher'}]
+  const faculty=[{id:'f1',name:'Dr Water',expertiseTags:['water'],bio:'Researcher',email:'private@example.test'},{id:'f2',name:'Dr Health',expertiseTags:['health'],bio:'Teacher',email:''}]
   it('shows public grouped faculty without editing controls',async() => {
     const departments=vi.spyOn(api,'departments').mockResolvedValue({Engineering:faculty});show('/universities/org1/departments',null)
     await screen.findByText('Dr Water');expect(departments).toHaveBeenCalledWith('org1');expect(screen.queryByText('Edit my Engineering faculty')).toBeNull()
   })
+  it('keeps another university read-only',async () => {
+    const own=vi.spyOn(api,'ownDepartments')
+    vi.spyOn(api,'departments').mockResolvedValue({Engineering:faculty});show('/universities/foreign/departments')
+    await screen.findByText('Dr Water');expect(own).not.toHaveBeenCalled()
+    expect(screen.queryByText('Edit my Engineering faculty')).toBeNull()
+    expect(screen.getByText('My departments').getAttribute('href')).toBe('/universities/org1/departments')
+  })
   it('displays the 409 referenced-faculty message and retains the editor',async() => {
-    vi.spyOn(api,'departments').mockResolvedValue({Engineering:faculty});const replace=vi.spyOn(api,'replaceFaculty').mockRejectedValue(new ApiError(409,{code:'CONFLICT',message:'Referenced faculty cannot be deleted: Dr Water'}));show('/universities/org1/departments')
+    vi.spyOn(api,'ownDepartments').mockResolvedValue({Engineering:faculty});const replace=vi.spyOn(api,'replaceFaculty').mockRejectedValue(new ApiError(409,{code:'CONFLICT',message:'Referenced faculty cannot be deleted: Dr Water'}));show('/universities/org1/departments')
     fireEvent.click(await screen.findByText('Edit my Engineering faculty'));fireEvent.click(screen.getByText('Remove Dr Water'));fireEvent.click(screen.getByRole('checkbox'));fireEvent.click(screen.getByText('Save faculty'))
     await screen.findByText('Referenced faculty cannot be deleted: Dr Water');expect(screen.getByText('CONFLICT (409)')).toBeTruthy();expect(screen.getByText('Save faculty')).toBeTruthy();expect(replace).toHaveBeenCalledWith('Engineering',[faculty[1]])
   })
   it('preserves IDs, saves new faculty and refreshes',async() => {
-    const departments=vi.spyOn(api,'departments').mockResolvedValue({Engineering:[faculty[0]]});const replace=vi.spyOn(api,'replaceFaculty').mockResolvedValue(faculty);show('/universities/org1/departments')
+    const departments=vi.spyOn(api,'ownDepartments').mockResolvedValue({Engineering:[faculty[0]]});const replace=vi.spyOn(api,'replaceFaculty').mockResolvedValue(faculty);show('/universities/org1/departments')
     fireEvent.click(await screen.findByText('Edit my Engineering faculty'));fireEvent.click(screen.getByText('Add faculty'));fireEvent.change(screen.getAllByLabelText('Name')[1],{target:{value:' New Faculty '}});fireEvent.click(screen.getByRole('checkbox'));fireEvent.click(screen.getByText('Save faculty'))
     await screen.findByText('Faculty saved.');expect(replace).toHaveBeenCalledWith('Engineering',[faculty[0],{name:'New Faculty',expertiseTags:[],bio:''}]);await waitFor(() => expect(departments).toHaveBeenCalledTimes(2))
   })
 })
 describe('project workspace',() => {
-  it('saves proposal edits and explains unsupported regeneration',async() => {
+  it('shows industry responsibility after creating a proposal and keeps university editors',async()=>{
+    vi.spyOn(api,'project').mockResolvedValue({...project,status:'PROPOSAL_CREATED'})
+    vi.spyOn(api,'challenge').mockResolvedValue({...detail,status:'PROPOSAL_CREATED',allowedTransitions:[],nextAction:{responsibleRole:'INDUSTRY',instruction:'Review the project and record support; the first valid pledge advances the workflow.',deadline:null}})
+    show('/projects/p1');await screen.findByText('Responsible role: INDUSTRY')
+    expect(screen.getByRole('button',{name:'Save proposal'})).toBeTruthy()
+    expect(screen.queryByRole('button',{name:'Submit pledge'})).toBeNull()
+  })
+  it('omits stale guidance after a successful milestone save whose lifecycle refresh fails',async()=>{
+    const milestone={id:'m1',title:'Survey',description:'Visit site',dueDate:'2026-12-01',status:'PENDING' as const,outcome:null,completedAt:null}
+    vi.spyOn(api,'addMilestone').mockResolvedValue(milestone)
+    workspace();await screen.findByRole('region',{name:'Next action'})
+    change('Milestone title','Survey');change('Description','Visit site');change('Due date','2026-12-01')
+    vi.mocked(api.challenge).mockRejectedValue(new ApiError(503,{message:'Lifecycle unavailable'}))
+    fireEvent.click(screen.getByRole('button',{name:'Add milestone'}))
+    await screen.findByRole('button',{name:'Reload lifecycle actions'})
+    expect(screen.queryByRole('region',{name:'Next action'})).toBeNull()
+    expect(screen.getByRole('button',{name:'Save proposal'})).toBeTruthy()
+    expect(screen.queryByRole('button',{name:'Move to PROTOTYPE'})).toBeNull()
+  })
+  it('can discard a generated draft and explicitly save a reviewed proposal',async() => {
     const edit=vi.spyOn(api,'editProject').mockResolvedValue({...project,proposalText:'Reviewed plan'});workspace();await screen.findByText('Save proposal')
-    expect(screen.getByText('Generate draft')).toHaveProperty('disabled',true);expect(screen.getByText(/API does not support regenerating/)).toBeTruthy()
+    vi.spyOn(api,'draft').mockResolvedValue({draft:true,aiStatus:'GENERATED',proposal:'New draft'})
+    fireEvent.click(screen.getByText('Generate draft'));await screen.findByText('Discard draft')
+    expect(screen.getByLabelText('Proposal text')).toHaveProperty('value','New draft')
+    fireEvent.click(screen.getByText('Discard draft'))
+    expect(screen.getByLabelText('Proposal text')).toHaveProperty('value',project.proposalText)
+    expect(edit).not.toHaveBeenCalled()
     change('Proposal text',' Reviewed plan ');change('Impact summary','Served village');fireEvent.click(screen.getByText('Save proposal'));await screen.findByText('Proposal saved.')
     expect(edit).toHaveBeenCalledWith('p1',{proposalText:'Reviewed plan',impactSummary:'Served village'})
   })
@@ -100,7 +162,7 @@ describe('project workspace',() => {
   })
   it('keeps project readable if lifecycle lookup fails',async() => {
     vi.spyOn(api,'project').mockResolvedValue(project);vi.spyOn(api,'challenge').mockRejectedValue(new ApiError(503,{message:'Lifecycle unavailable'}));show('/projects/p1')
-    await screen.findByText('Lifecycle unavailable');expect(screen.getByText('Save proposal')).toBeTruthy();expect(screen.queryByText('Move to PROTOTYPE')).toBeNull()
+    await screen.findByText('Lifecycle unavailable');expect(screen.queryByRole('region',{name:'Next action'})).toBeNull();expect(screen.getByText('Save proposal')).toBeTruthy();expect(screen.queryByText('Move to PROTOTYPE')).toBeNull()
   })
   it.each(['ADMIN','GOVERNMENT','INDUSTRY'] as const)('hides university editing for %s readers',async role => {
     workspace(role);await screen.findByText('Water project');expect(screen.queryByText('Save proposal')).toBeNull();expect(screen.queryByText('Save team')).toBeNull();expect(screen.queryByRole('button',{name:'Add milestone'})).toBeNull()

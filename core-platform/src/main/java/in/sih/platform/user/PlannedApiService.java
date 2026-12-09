@@ -1,11 +1,13 @@
 package in.sih.platform.user;
 
+import in.sih.platform.config.OperationalMetrics;
 import in.sih.platform.ai.*;
 import in.sih.platform.challenge.*;
 import in.sih.platform.organization.*;
 import in.sih.platform.project.*;
 import in.sih.platform.workflow.*;
 import java.time.Instant;
+import java.time.Clock;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.*;
@@ -27,27 +29,36 @@ public class PlannedApiService {
     private final ChallengeService intake;
     private final AiClient ai;
     private final double threshold;
+    private final Clock clock;
+    private final ClarificationRepository clarifications;
+    private final ChallengeFollowUpRepository followUps;
     public PlannedApiService(UserRepository users, OrganizationRepository organizations, FacultyProfileRepository faculty,
             TeamMemberRepository members, ChallengeRepository challenges, ChallengeEventRepository events,
-            ProjectRepository projects, ChallengeService intake, AiClient ai, @Value("${ai.confidence-threshold:0.70}") double threshold) {
+            ProjectRepository projects, ChallengeService intake, AiClient ai, @Value("${ai.confidence-threshold:0.70}") double threshold, Clock clock, ClarificationRepository clarifications, ChallengeFollowUpRepository followUps) {
         this.users=users; this.organizations=organizations; this.faculty=faculty; this.members=members;
         this.challenges=challenges; this.events=events; this.projects=projects; this.intake=intake; this.ai=ai; this.threshold=threshold;
+        this.clock=clock;this.clarifications=clarifications;
+        this.followUps=followUps;
     }
     private Pageable paging(int page,int size) {
         WorkflowService.require(page>=0 && size>=1 && size<=100,"Page must be nonnegative and size between 1 and 100");
         return PageRequest.of(page,size,Sort.by(Sort.Order.desc("createdAt"),Sort.Order.asc("id")));
     }
-    public record OwnChallenge(UUID id,String title,ChallengeStatus status,Category category,int affectedPeople,Instant fixedConfirmedAt,String rejectionReason) { }
+    public record OwnChallenge(UUID id,String title,ChallengeStatus status,Category category,int affectedPeople,Instant fixedConfirmedAt,String rejectionReason,NextAction nextAction,boolean clarificationPending,boolean followUpPending) { }
     @Transactional(readOnly=true)
     public Page<OwnChallenge> own(UUID actor,int page,int size) {
         WorkflowService.requireRole(intake.actor(actor),Role.CITIZEN);
-        return challenges.findAll((r,q,b)->b.equal(r.get("submittedBy").get("id"),actor),paging(page,size)).map(c->{
+        Instant now=clock.instant();
+        var result=challenges.findAll((r,q,b)->b.equal(r.get("submittedBy").get("id"),actor),paging(page,size));
+        var pending=clarifications.pendingIds(result.getContent().stream().map(Challenge::getId).toList());
+        var followUpPending=followUps.pendingIds(result.getContent().stream().map(Challenge::getId).toList());
+        return result.map(c->{
             String reason=null;
             if(c.getStatus()==ChallengeStatus.REJECTED) {
                 var history=events.findByChallengeIdOrderByCreatedAtAsc(c.getId());
                 if(!history.isEmpty()) reason=history.getLast().getReason();
             }
-            return new OwnChallenge(c.getId(),c.getTitle(),c.getStatus(),c.getCategory(),c.getAffectedPeople(),c.getFixedConfirmedAt(),reason);
+            return new OwnChallenge(c.getId(),c.getTitle(),c.getStatus(),c.getCategory(),c.getAffectedPeople(),c.getFixedConfirmedAt(),reason,pending.contains(c.getId()) ? new NextAction(Role.CITIZEN,"Reply to the private clarification request in My challenges.",null) : NextAction.of(c,now),pending.contains(c.getId()),followUpPending.contains(c.getId()));
         });
     }
     public record Transcript(String text,String status,String message) { }
@@ -57,11 +68,13 @@ public class PlannedApiService {
         try { bytes=Base64.getDecoder().decode(input.audioBase64()); }
         catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid base64 audio");}
         WorkflowService.require(bytes.length>0 && bytes.length<=1048576,"Audio must contain 1 to 1048576 bytes");
+        long started = System.nanoTime();
         try {
             var result=ai.transcribe(input.audioBase64(),input.mimeType(),input.language());
             if(result!=null && result.text()!=null && !result.text().isBlank() && HttpAiClient.validConfidence(result.confidence()) && result.confidence()>=threshold)
                 return new Transcript(result.text(),"TRANSCRIBED","Transcription ready");
         } catch(RuntimeException ignored) { }
+        OperationalMetrics.record("ai.fallback", "transcribe", started);
         return new Transcript(null,"MANUAL_ENTRY","Transcription unavailable; please enter the problem description manually.");
     }
     public record Faculty(UUID id,String name,Set<String> expertiseTags,String bio) { }
@@ -73,6 +86,22 @@ public class PlannedApiService {
         Map<String,List<Faculty>> result=new TreeMap<>();
         faculty.findByOrganizationIdOrderByDepartmentAscNameAsc(id).forEach(f->result.computeIfAbsent(f.getDepartment(),k->new ArrayList<>()).add(view(f)));
         return result;
+    }
+    @Transactional(readOnly=true)
+    public Map<String,List<PlannedApiController.FacultyInput>> ownDepartments(UUID actor) {
+        var result = new TreeMap<String,List<PlannedApiController.FacultyInput>>();
+        for (var f : faculty.findByOrganizationIdOrderByDepartmentAscNameAsc(university(actor).getId())) {
+            result.computeIfAbsent(f.getDepartment(), key -> new ArrayList<>()).add(
+                new PlannedApiController.FacultyInput(f.getId(), f.getName(), Set.copyOf(f.getExpertiseTags()), f.getBio(), f.getEmail()));
+        }
+        return result;
+    }
+
+    public record OrganizationOption(UUID id, String name) {}
+    @Transactional(readOnly=true)
+    public Page<OrganizationOption> organizationOptions(UUID actor, OrganizationType type, int page, int size) {
+        WorkflowService.requireRole(intake.actor(actor),Role.ADMIN);
+        return organizations.findByType(type, paging(page,size)).map(o -> new OrganizationOption(o.getId(),o.getName()));
     }
     private Organization university(UUID actor) {
         User user=intake.actor(actor); WorkflowService.requireRole(user,Role.UNIVERSITY);
@@ -90,7 +119,7 @@ public class PlannedApiService {
             if(existing.stream().noneMatch(f->f.getId().equals(item.id()))) throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Faculty must belong to this organization and department");
         }
         var removed=existing.stream().filter(f->!ids.contains(f.getId())).toList();
-        var blocked=removed.stream().filter(f->f.getUser()!=null || members.existsByFacultyProfileId(f.getId())).map(FacultyProfile::getName).toList();
+        var blocked=removed.stream().filter(f->f.getUser()!=null || members.existsByFacultyProfileId(f.getId()) || challenges.existsBySponsorPilotFacultyId(f.getId())).map(FacultyProfile::getName).toList();
         if(!blocked.isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT,"Referenced faculty cannot be deleted: "+String.join(", ",blocked));
         faculty.deleteAll(removed);
         List<Faculty> result=new ArrayList<>();
@@ -104,16 +133,17 @@ public class PlannedApiService {
         }
         return result;
     }
-    public record Inbox(UUID id,String title,String description,ChallengeStatus status,Category category,
-            AssignmentResponse assignmentResponse,Instant responseDeadline,boolean overdue,UUID projectId) { }
+    public record Inbox(UUID id,String title,String description,boolean hasAudio,String publishedTranscript,ChallengeStatus status,Category category,
+            AssignmentResponse assignmentResponse,Instant responseDeadline,boolean overdue,UUID projectId,NextAction nextAction,boolean pilotProposal, boolean proposalBlocked) { }
     @Transactional(readOnly=true)
     public Page<Inbox> inbox(UUID actor,AssignmentResponse response,int page,int size) {
         UUID org=university(actor).getId();
+        Instant now=clock.instant();
         return challenges.findAll((r,q,b)->response==null?b.equal(r.get("assignedUniversity").get("id"),org):
             b.and(b.equal(r.get("assignedUniversity").get("id"),org),b.equal(r.get("assignmentResponse"),response)),paging(page,size))
-            .map(c->new Inbox(c.getId(),c.getTitle(),c.getDescription(),c.getStatus(),c.getCategory(),c.getAssignmentResponse(),c.getResponseDeadline(),
-                c.getAssignmentResponse()==AssignmentResponse.PENDING && c.getResponseDeadline()!=null && !c.getResponseDeadline().isAfter(Instant.now()),
-                projects.findByChallengeId(c.getId()).map(Project::getId).orElse(null)));
+            .map(c->new Inbox(c.getId(),c.getTitle(),c.getDescription(),c.publicAudio(),c.publicTranscript(),c.getStatus(),c.getCategory(),c.getAssignmentResponse(),c.getResponseDeadline(),
+                c.getAssignmentResponse()==AssignmentResponse.PENDING && c.getResponseDeadline()!=null && !c.getResponseDeadline().isAfter(now),
+                projects.findByChallengeId(c.getId()).map(Project::getId).orElse(null),NextAction.of(c,now), c.pilotProposal(), c.pilotProposal() && c.getSponsorPilot().blocksProposal()));
     }
     public CurrentUserController.Account provision(UUID actor,PlannedApiController.AccountInput input) {
         WorkflowService.requireRole(intake.actor(actor),Role.ADMIN);
@@ -127,6 +157,6 @@ public class PlannedApiService {
         }
         if(users.existsByPhone(input.phone())) throw new ResponseStatusException(HttpStatus.CONFLICT,"Phone already registered");
         User u=new User();u.setName(input.name().trim());u.setPhone(input.phone());u.setRole(input.role());u.setOrganization(org);u.setActive(true);users.saveAndFlush(u);
-        return new CurrentUserController.Account(u.getId(),u.getName(),u.getRole());
+        return CurrentUserController.Account.of(u);
     }
 }

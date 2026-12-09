@@ -74,13 +74,84 @@ class PlannedApiIntegrationTest {
         assertEquals("MANUAL_ENTRY",send(post("/api/challenges/transcription"),Role.CITIZEN,audio(),200).get("status").asText());
     }
     UUID submit(){return intake.submit(user(Role.CITIZEN).getId(),new ChallengeInput("Test report","Unsafe supply",20.,77.,"Test",null,3),null,null).id();}
+    @Test void nextActionTracksAcceptanceAndProjectCreationWithoutAuthorizingOtherUniversities() throws Exception {
+        UUID id=submit(); User admin=user(Role.ADMIN), university=user(Role.UNIVERSITY);
+        workflow.transition(id,admin,new WorkflowService.Command(ChallengeStatus.VALIDATED,null,null,null,null));
+        workflow.transition(id,admin,new WorkflowService.Command(ChallengeStatus.CATEGORIZED,null,Category.HEALTH,null,null));
+        workflow.assign(id,admin,university.getOrganization().getId());
+        Challenge c=challenges.findById(id).orElseThrow(); c.setModerationReason("Private moderation note");
+        clearInvocations(ai);
+        long eventCount=events.count(), notificationCount=notifications.count();
+        var pending=send(get("/api/challenges/"+id),null,null,200);
+        assertEquals(3,pending.get("nextAction").size());
+        assertEquals("UNIVERSITY",pending.at("/nextAction/responsibleRole").asText());
+        assertTrue(pending.at("/nextAction/instruction").asText().contains("accept or decline"));
+        assertEquals(c.getResponseDeadline(),Instant.parse(pending.at("/nextAction/deadline").asText()));
+        for(String field:List.of("submittedBy","assignedUniversityId","assignmentResponse","moderationReason","proposalText","phone"))
+            assertFalse(pending.has(field),field);
+        assertFalse(pending.toString().contains("Private moderation note"));
+        for(Role role:Role.values())
+            assertEquals(pending.get("nextAction"),send(get("/api/challenges/"+id),role,null,200).get("nextAction"));
+        var own=send(get("/api/users/me/challenges?size=100"),Role.CITIZEN,null,200);
+        var inbox=send(get("/api/university/inbox?size=100"),Role.UNIVERSITY,null,200);
+        assertEquals(pending.get("nextAction"),find(own,id).get("nextAction"));
+        assertEquals(pending.get("nextAction"),find(inbox,id).get("nextAction"));
+        assertEquals(eventCount,events.count()); assertEquals(notificationCount,notifications.count()); verifyNoInteractions(ai);
+
+        Organization assigned=university.getOrganization();
+        university.setOrganization(organizations.findAll().stream().filter(o->o.getType()==OrganizationType.UNIVERSITY&&!o.getId().equals(assigned.getId())).findFirst().orElseThrow());
+        assertFalse(send(get("/api/university/inbox?size=100"),Role.UNIVERSITY,null,200).toString().contains(id.toString()));
+        send(post("/api/challenges/"+id+"/assignment-response"),Role.UNIVERSITY,Map.of("response","ACCEPTED"),403);
+        university.setOrganization(assigned);
+        send(post("/api/challenges/"+id+"/assignment-response"),Role.UNIVERSITY,Map.of("response","ACCEPTED"),200);
+        c.setResponseDeadline(Instant.now().minusSeconds(60)); c.setReassignmentRequired(true);
+        var accepted=send(get("/api/challenges/"+id),null,null,200);
+        assertEquals("ASSIGNED",accepted.get("status").asText());
+        assertTrue(accepted.at("/nextAction/instruction").asText().contains("proposal"));
+        assertTrue(accepted.at("/nextAction/deadline").isNull());
+        var acceptedInbox=find(send(get("/api/university/inbox?size=100"),Role.UNIVERSITY,null,200),id);
+        assertFalse(acceptedInbox.get("overdue").asBoolean());
+        assertEquals(accepted.get("nextAction"),acceptedInbox.get("nextAction"));
+        send(post("/api/challenges/"+id+"/project"),Role.UNIVERSITY,Map.of("title","Reviewed project","proposalText","Survey and test","teamName","Faculty team"),201);
+        var project=send(get("/api/challenges/"+id),null,null,200);
+        assertEquals("PROPOSAL_CREATED",project.get("status").asText());
+        assertEquals("INDUSTRY",project.at("/nextAction/responsibleRole").asText());
+    }
+
+    private JsonNode find(JsonNode page,UUID id) {
+        for(var row:page.get("content")) if(row.get("id").asText().equals(id.toString())) return row;
+        throw new AssertionError("Report missing from page: "+id);
+    }
+
+    @Test void expiredAndMergedGuidanceAgreeAcrossResponsesAndDoNotMutateTheReport() throws Exception {
+        UUID id=submit(); Challenge c=challenges.findById(id).orElseThrow();
+        c.setStatus(ChallengeStatus.ASSIGNED); c.setAssignedUniversity(user(Role.UNIVERSITY).getOrganization());
+        c.setAssignmentResponse(AssignmentResponse.PENDING); c.setResponseDeadline(Instant.now().minusSeconds(60));
+        c.setReassignmentRequired(false);
+        long eventCount=events.count(), notificationCount=notifications.count();
+        var detail=send(get("/api/challenges/"+id),null,null,200);
+        var inbox=find(send(get("/api/university/inbox?size=100"),Role.UNIVERSITY,null,200),id);
+        assertEquals("ADMIN",detail.at("/nextAction/responsibleRole").asText());
+        assertEquals(detail.get("nextAction"),inbox.get("nextAction")); assertTrue(inbox.get("overdue").asBoolean());
+        assertFalse(c.getReassignmentRequired());
+        c.setDuplicateOf(challenges.findById(submit()).orElseThrow());
+        c.setAssignedUniversity(null);
+        send(get("/api/challenges/"+id),null,null,404);
+        var merged=send(get("/api/challenges/"+id),Role.CITIZEN,null,200);
+        assertTrue(merged.at("/nextAction/responsibleRole").isNull());
+        assertTrue(merged.at("/nextAction/deadline").isNull());
+        assertTrue(merged.at("/nextAction/instruction").asText().contains("original report"));
+        assertEquals(merged.get("nextAction"),find(send(get("/api/users/me/challenges?size=100"),Role.CITIZEN,null,200),id).get("nextAction"));
+        assertEquals(eventCount+1,events.count()); assertEquals(notificationCount+2,notifications.count());
+    }
     @Test void ownIncludesPendingRejectedAndTimelineIsSanitized() throws Exception {
         UUID id=submit();
         assertTrue(send(get("/api/users/me/challenges"),Role.CITIZEN,null,200).toString().contains(id.toString()));
         workflow.transition(id,user(Role.ADMIN),new WorkflowService.Command(ChallengeStatus.REJECTED,"Outside scope",null,null,null));
         var own=send(get("/api/users/me/challenges"),Role.CITIZEN,null,200);
         assertTrue(own.toString().contains("Outside scope"));assertFalse(own.toString().contains("aiStatus"));
-        var detail=send(get("/api/challenges/"+id),null,null,200);
+        send(get("/api/challenges/"+id),null,null,404);
+        var detail=send(get("/api/challenges/"+id),Role.CITIZEN,null,200);
         for(var event:detail.get("timeline")){assertEquals(3,event.size());assertFalse(event.has("actorId"));assertFalse(event.has("reason"));}
         User citizen=user(Role.CITIZEN);citizen.setPhone("9999999999");users.flush();
         User other=new User();other.setPhone("9000000000");other.setName("Other");other.setRole(Role.CITIZEN);other.setActive(true);users.saveAndFlush(other);
@@ -118,6 +189,51 @@ class PlannedApiIntegrationTest {
         user(Role.UNIVERSITY).setOrganization(organizations.findAll().stream().filter(o->o.getType()==OrganizationType.UNIVERSITY&&!o.getId().equals(org)).findFirst().orElseThrow());
         assertFalse(send(get("/api/university/inbox"),Role.UNIVERSITY,null,200).toString().contains(id.toString()));
     }
+    @Test void directoriesRequireTheirRolesAndPageResults() throws Exception {
+        var paths=Map.of("/api/government/projects",Role.GOVERNMENT,"/api/admin/organizations?type=INDUSTRY",Role.ADMIN,
+                         "/api/university/departments",Role.UNIVERSITY);
+        for (var entry:paths.entrySet()) {
+            send(get(entry.getKey()),null,null,401);
+            for (Role role:Role.values()) send(get(entry.getKey()),role,null,role==entry.getValue()?200:403);
+        }
+        var options=send(get("/api/admin/organizations?type=INDUSTRY&size=1"),Role.ADMIN,null,200);
+        assertEquals(1,options.get("content").size());
+        var first=options.at("/content/0");
+        assertEquals(2,first.size());
+        assertEquals(OrganizationType.INDUSTRY,organizations.findById(UUID.fromString(first.get("id").asText())).orElseThrow().getType());
+        assertFalse(send(get("/api/admin/organizations?type=INDUSTRY&size=1&page=1"),Role.ADMIN,null,200).toString().contains(first.get("id").asText()));
+        assertEquals(0,send(get("/api/admin/organizations?type=INDUSTRY&page=100"),Role.ADMIN,null,200).get("content").size());
+        var entry=send(get("/api/government/projects?size=1"),Role.GOVERNMENT,null,200).at("/content/0");
+        assertEquals(3,entry.size());
+        assertEquals(entry.get("title"),send(get("/api/projects/"+entry.get("id").asText()),Role.GOVERNMENT,null,200).get("title"));
+        assertEquals(0,send(get("/api/government/projects?page=100"),Role.GOVERNMENT,null,200).get("content").size());
+    }
+
+    @Test void ownFacultyAndDistrictDrillDown() throws Exception {
+        UUID org=user(Role.UNIVERSITY).getOrganization().getId();
+        assertEquals(org.toString(),send(get("/api/users/me"),Role.UNIVERSITY,null,200).get("organizationId").asText());
+        assertTrue(send(get("/api/users/me"),Role.CITIZEN,null,200).get("organizationId").isNull());
+        var own=send(get("/api/university/departments"),Role.UNIVERSITY,null,200);
+        for(var f:faculty.findAll()) {
+            if(org.equals(f.getOrganization().getId())) {
+                assertTrue(own.toString().contains(f.getId().toString()));
+                assertTrue(own.toString().contains(f.getEmail()));
+            } else assertFalse(own.toString().contains(f.getId().toString()));
+        }
+        UUID original=submit(),duplicate=submit();
+        workflow.transition(original,user(Role.ADMIN),new WorkflowService.Command(ChallengeStatus.VALIDATED,null,null,null,null));
+        send(post("/api/admin/challenges/"+duplicate+"/merge"),Role.ADMIN,Map.of("originalId",original),200);
+        var district=send(get("/api/government/analytics"),Role.GOVERNMENT,null,200);
+        assertEquals(2,district.at("/byDistrict/Test").asInt());
+        assertEquals(1,district.at("/uniqueIncidentsByDistrict/Test").asInt());
+        var reports=send(get("/api/challenges?district=Test&uncategorized=true"),null,null,200);
+        assertEquals(1,reports.get("totalElements").asInt());
+        assertEquals(original.toString(),reports.at("/content/0/id").asText());
+        challenges.findById(original).orElseThrow().setCategory(Category.HEALTH);
+        assertEquals(0,send(get("/api/challenges?district=Test&uncategorized=true"),null,null,200).path("totalElements").asInt());
+        send(get("/api/challenges?category=HEALTH&uncategorized=true"),null,null,400);
+    }
+
     @Test void frontendContracts() throws Exception {
         var docs=send(get("/v3/api-docs"),null,null,200);
         assertEquals("bearer",docs.path("components").path("securitySchemes").path("bearerAuth").path("scheme").asText());
@@ -127,7 +243,7 @@ class PlannedApiIntegrationTest {
             assertTrue(error.has("timestamp"));assertTrue(error.has("status"));assertTrue(error.has("code"));assertTrue(error.has("message"));assertTrue(error.has("path"));assertFalse(error.has("trace"));
         }
         UUID id=submit();
-        assertEquals(0,send(get("/api/challenges/"+id),null,null,200).path("allowedTransitions").size());
+        send(get("/api/challenges/"+id),null,null,404);
         assertEquals(2,send(get("/api/challenges/"+id),Role.ADMIN,null,200).path("allowedTransitions").size());
         assertEquals(0,send(get("/api/challenges/"+id),Role.CITIZEN,null,200).path("allowedTransitions").size());
         long before=send(get("/api/government/analytics"),Role.GOVERNMENT,null,200).path("uniqueIncidents").asLong();

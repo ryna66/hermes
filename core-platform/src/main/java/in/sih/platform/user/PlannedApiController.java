@@ -23,6 +23,15 @@ public class PlannedApiController {
     public PlannedApiService.Transcript transcribe(@AuthenticationPrincipal Jwt jwt,@Valid @RequestBody Audio input){return service.transcribe(id(jwt),input);}
     @GetMapping("/api/organizations/{id}/departments")
     public Map<String,List<PlannedApiService.Faculty>> departments(@PathVariable UUID id){return service.departments(id);}
+    @GetMapping("/api/university/departments") @PreAuthorize("hasRole('UNIVERSITY')")
+    public Map<String,List<FacultyInput>> ownDepartments(@AuthenticationPrincipal Jwt jwt) {
+        return service.ownDepartments(id(jwt));
+    }
+    @GetMapping("/api/admin/organizations") @PreAuthorize("hasRole('ADMIN')")
+    public Page<PlannedApiService.OrganizationOption> organizations(@AuthenticationPrincipal Jwt jwt,@RequestParam in.sih.platform.organization.OrganizationType type,
+            @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) {
+        return service.organizationOptions(id(jwt),type,page,size);
+    }
     public record FacultyInput(UUID id,@NotBlank @Size(max=200) String name,@NotNull Set<@NotBlank @Size(max=200) String> expertiseTags,@NotNull @Size(max=10000) String bio,@Email @Size(max=255) String email) { }
     @PutMapping("/api/organizations/me/departments/{department}/faculty") @PreAuthorize("hasRole('UNIVERSITY')")
     public List<PlannedApiService.Faculty> replace(@AuthenticationPrincipal Jwt jwt,@PathVariable String department,@Valid @RequestBody List<@NotNull @Valid FacultyInput> input){return service.replace(id(jwt),department,input);}

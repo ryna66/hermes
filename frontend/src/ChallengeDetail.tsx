@@ -1,6 +1,12 @@
-import { useEffect, useState } from 'react'
+import ClarificationPanel from './ClarificationPanel'
+import ChallengeFollowUps from './ChallengeFollowUps'
+import NextAction from './NextAction'
+import TranscriptEditor from './TranscriptEditor'
+import ChallengeDescription from './ChallengeDescription'
+import PublicationPanel from './PublicationPanel'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { api } from './api'
 import { useAuth } from './auth-context'
 import { ErrorDisplay, Loading } from './components'
@@ -12,30 +18,34 @@ export function Timeline({events}: {events: Detail['timeline']}) {
 export function ActionForm({target, detail, done, cancel}: {target: Status; detail: Detail; done: () => Promise<void>; cancel: () => void}) {
   const [busy,setBusy] = useState(false); const [error,setError] = useState<unknown>(null)
   const [supportType,setSupportType] = useState<Support['supportType']>('FUNDING')
+  const submissionKey=useRef(crypto.randomUUID())
+  const [pledgeSaved,setPledgeSaved]=useState(false)
   const reasonRequired = ['REJECTED','PILOT','DEPLOYED'].includes(target)
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const form = new FormData(e.currentTarget); const value = (key: string) => String(form.get(key) ?? '').trim()
     setBusy(true); setError(null)
     try {
       if (target === 'ASSIGNED') await api.assign(detail.id,value('universityId'))
-      else if (target === 'PROPOSAL_CREATED') await api.createProject(detail.id,{title:value('title'),proposalText:value('proposalText'),teamName:value('teamName')})
+      else if (target === 'PROPOSAL_CREATED') await api.createProject(detail.id,{title:value('title'),proposalText:value('proposalText'),teamName:value('teamName'), ...(detail.pilotProposal && {proposalMinutes:Number(value('minutes'))})})
       else if (target === 'INDUSTRY_CONNECTED') {
-        const project = await api.project(value('projectId'))
-        if (project.challengeId !== detail.id) throw new Error('The selected project belongs to another challenge.')
-        await api.pledge(project.id,{supportType:value('supportType') as Support['supportType'],amount:supportType === 'FUNDING' ? Number(value('amount')) : undefined,currency:supportType === 'FUNDING' ? value('currency') : undefined,description:value('description')})
+        if (!detail.projectId) throw new Error('No accessible project for this challenge.')
+        if (!pledgeSaved) {
+          await api.pledge(detail.projectId,{submissionKey:submissionKey.current,supportType:value('supportType') as Support['supportType'],amount:supportType === 'FUNDING' ? Number(value('amount')) : undefined,currency:supportType === 'FUNDING' ? value('currency') : undefined,...(supportType!=='FUNDING' && (value('quantity') || value('unit')) ? {quantity:value('quantity'),unit:value('unit')}:{}),description:value('description')})
+          setPledgeSaved(true)
+        }
       } else await api.transition(detail.id,{toState:target,reason:value('reason') || undefined,category:(value('category') || undefined) as Category | undefined,impactSummary:value('impactSummary') || undefined})
       await done()
     } catch(e) {setError(e)} finally {setBusy(false)}
   }
-  return <form onSubmit={submit}><h3>Move to {target}</h3><ErrorDisplay error={error}/><fieldset disabled={busy}><legend>Action details</legend>
+  return <form onSubmit={submit}><h3>Move to {target}</h3><ErrorDisplay error={error}/>{pledgeSaved && <p role="status">Pledge recorded. Refresh the challenge status to continue.</p>}<fieldset disabled={busy || pledgeSaved}><legend>Action details</legend>
     {target === 'ASSIGNED' && <label>University ID <input name="universityId" required/></label>}
-    {target === 'PROPOSAL_CREATED' && <><p>The university must have accepted the assignment before creating a proposal.</p><label>Project title <input name="title" required maxLength={255}/></label><label>Proposal <textarea name="proposalText" required/></label><label>Team name <input name="teamName" required maxLength={255}/></label></>}
-    {target === 'INDUSTRY_CONNECTED' && <><label>Project ID <input name="projectId" required/></label><label>Support type <select name="supportType" value={supportType} onChange={e => setSupportType(e.target.value as Support['supportType'])}>{['FUNDING','IN_KIND','MENTORSHIP','EQUIPMENT','PILOT_SITE'].map(t => <option key={t}>{t}</option>)}</select></label>{supportType === 'FUNDING' && <><label>Amount (required for funding) <input name="amount" required={supportType === 'FUNDING'} type="number" min="0.01" step="0.01"/></label><label>Currency (required for funding) <input name="currency" required={supportType === 'FUNDING'} pattern="[A-Z]{3}"/></label></>}<label>Support description <textarea name="description" required/></label></>}
+    {target === 'PROPOSAL_CREATED' && <>{detail.pilotProposal && <label>Faculty minutes on detailed proposal <input name="minutes" type="number" min="0" required/></label>}<p>The university must have accepted the assignment before creating a proposal.</p><label>Project title <input name="title" required maxLength={255}/></label><label>Proposal <textarea name="proposalText" required/></label><label>Team name <input name="teamName" required maxLength={255}/></label></>}
+    {target === 'INDUSTRY_CONNECTED' && <><label>Support type <select name="supportType" value={supportType} onChange={e => setSupportType(e.target.value as Support['supportType'])}>{['FUNDING','IN_KIND','MENTORSHIP','EQUIPMENT','PILOT_SITE'].map(t => <option key={t}>{t}</option>)}</select></label>{supportType === 'FUNDING' && <><label>Amount (required for funding) <input name="amount" required={supportType === 'FUNDING'} type="number" min="0.01" step="0.01"/></label><label>Currency (required for funding) <input name="currency" required={supportType === 'FUNDING'} pattern="[A-Z]{3}"/></label></>}{supportType!=='FUNDING' && <><label>Promised quantity <input name="quantity" type="number" min="0.01" step="0.01"/></label><label>Unit <input name="unit" maxLength={80}/></label></>}<label>Support description <textarea name="description" required/></label></>}
     {target === 'CATEGORIZED' && detail.status !== 'ASSIGNED' && <label>Category <select name="category" required defaultValue={detail.category ?? ''}><option value="">Choose a category</option>{categories.map(c => <option key={c}>{c}</option>)}</select></label>}
     {!['ASSIGNED','PROPOSAL_CREATED','INDUSTRY_CONNECTED'].includes(target) && <label>Reason{reasonRequired ? ' (required)' : ' (optional)'} <textarea name="reason" required={reasonRequired}/></label>}
     {target === 'IMPACT_EVALUATED' && <label>Impact summary <textarea name="impactSummary" required/></label>}
     {target === 'PROTOTYPE' && <p>A completed project milestone with prototype evidence must already exist.</p>}
-    <button type="submit">Submit action</button><button type="button" onClick={cancel}>Cancel</button></fieldset>{busy && <Loading/>}</form>
+    <button type="submit">Submit action</button><button type="button" onClick={cancel}>Cancel</button></fieldset>{pledgeSaved && <button type="button" onClick={() => void done().catch(setError)}>Refresh status</button>}{busy && <Loading/>}</form>
 }
 export default function ChallengeDetail() {
   const {id = ''} = useParams(); const {user,loading:authLoading} = useAuth()
@@ -57,7 +67,28 @@ function DetailContent({id}: {id: string}) {
   }, [id,user,authLoading,reload])
   async function refresh() { const updated=await api.challenge(id); setDetail(updated); setTarget(null) }
   async function confirm() {setBusy(true); setError(null); try {await api.confirmFixed(id); await refresh()} catch(e) {setError(e)} finally {setBusy(false)}}
-  return <><ErrorDisplay error={error}/>{!detail ? error ? <button onClick={() => {setError(null);setReload(n => n+1)}}>Retry</button> : <Loading/> : <><h1>{detail.title}</h1><p>{detail.description}</p><dl><dt>Status</dt><dd>{detail.status}</dd><dt>Category</dt><dd>{detail.category ?? 'Uncategorized'}</dd><dt>District</dt><dd>{detail.district}</dd><dt>Coordinates</dt><dd>{detail.latitude}, {detail.longitude}</dd><dt>Affected people</dt><dd>{detail.affectedPeople}</dd><dt>Submitted</dt><dd>{new Date(detail.createdAt).toLocaleString()}</dd><dt>Photo attached</dt><dd>{detail.hasPhoto ? 'Yes' : 'No'}</dd><dt>Audio attached</dt><dd>{detail.hasAudio ? 'Yes' : 'No'}</dd><dt>AI status</dt><dd>{detail.aiStatus}</dd><dt>Citizen confirmation</dt><dd>{detail.fixedConfirmedAt ? new Date(detail.fixedConfirmedAt).toLocaleString() : 'Not confirmed'}</dd></dl><Timeline events={detail.timeline}/>
-    <section><h2>Actions</h2>{detail.allowedTransitions.map(t => <button key={t} disabled={!!target || busy} onClick={() => setTarget(t)}>Move to {t}</button>)}{!detail.allowedTransitions.length && <p>No lifecycle actions available.</p>}{target && detail.allowedTransitions.includes(target) && <ActionForm key={target} target={target} detail={detail} done={refresh} cancel={() => setTarget(null)}/>}</section>
-    <ErrorDisplay error={ownershipError}/>{owned && user?.role === 'CITIZEN' && ['DEPLOYED','IMPACT_EVALUATED'].includes(detail.status) && !detail.fixedConfirmedAt && <button disabled={busy} onClick={() => void confirm()}>Confirm fixed</button>}{busy && <Loading/>}</>}</>
+  async function chooseAudio(publish: boolean) {
+    setBusy(true); setError(null)
+    try {
+      const saved = await api.chooseAudioPublication(id, publish)
+      setDetail(current => current && {...current, ...saved})
+    } catch (e) {setError(e)} finally {setBusy(false)}
+  }
+  return <><ErrorDisplay error={error}/>{!detail ? error ? <button onClick={() => {setError(null);setReload(n => n+1)}}>Retry</button> : <Loading/> : <><h1>{detail.title}</h1><ChallengeDescription challenge={detail}/>
+    {detail.publication && <section aria-label="Public visibility"><h2>Public visibility</h2>
+      <p>{detail.publicReport ? `Visitors see the report and its district (${detail.district}).` : 'This report is currently private.'}</p>
+      {detail.hasAudio && <p role="status">{detail.publicAudio ? 'The recording is public.' : detail.publication.audioHidden || detail.publication.reportHidden
+        ? 'The moderator has restricted the recording.' : detail.publication.eligible && detail.publication.audioOptIn ? 'Visitors can play the recording after validation.' : 'The recording is private.'}</p>}
+      {owned && detail.hasAudio && (!detail.publication.audioHidden && detail.publication.eligible || detail.publication.audioOptIn) &&
+        <button type="button" disabled={busy} onClick={() => void chooseAudio(!detail.publication?.audioOptIn)}>{detail.publication.audioOptIn ? 'Withdraw public recording' : 'Publish recording'}</button>}
+      {detail.publishedTranscript && (!detail.publicReport || detail.publication.transcriptHidden) && <p>The transcript is currently private.</p>}
+    </section>}
+    {owned && detail.hasAudio && !detail.publication?.transcriptHidden && detail.publication?.eligible !== false && <TranscriptEditor id={id} published={detail.publishedTranscript ?? null}
+      publicReport={detail.publicReport} onPublish={saved => setDetail(d => d && ({...d, ...saved}))}/>}
+    {detail.publication && (owned || user?.role === 'ADMIN') && <PublicationPanel id={id} moderator={user?.role === 'ADMIN'} changed={user?.role === 'ADMIN' ? refresh : undefined}/>}
+    <dl><dt>Status</dt><dd>{detail.status}</dd><dt>Category</dt><dd>{detail.category ?? 'Uncategorized'}</dd>{detail.district && <><dt>District</dt><dd>{detail.district}</dd></>}
+      {detail.latitude != null && detail.longitude != null && <><dt>Private coordinates</dt><dd>{detail.latitude}, {detail.longitude}</dd></>}
+      <dt>Affected people</dt><dd>{detail.affectedPeople}</dd><dt>Submitted</dt><dd>{new Date(detail.createdAt).toLocaleString()}</dd>{detail.publication && <><dt>Photo attached</dt><dd>{detail.hasPhoto ? 'Yes' : 'No'}</dd></>}<dt>AI status</dt><dd>{detail.aiStatus}</dd><dt>Citizen confirmation</dt><dd>{detail.fixedConfirmedAt ? new Date(detail.fixedConfirmedAt).toLocaleString() : 'Not confirmed'}</dd></dl>{detail.projectId && <Link to={`/projects/${detail.projectId}`}>Open project</Link>}<Timeline events={detail.timeline}/>
+    {user?.role==='ADMIN' && <ClarificationPanel challengeId={detail.id}/>}<NextAction action={detail.nextAction}/><section><h2>Actions</h2>{detail.allowedTransitions.map(t => <button key={t} disabled={!!target || busy} onClick={() => setTarget(t)}>Move to {t}</button>)}{!detail.allowedTransitions.length && <p>No lifecycle actions available.</p>}{target && detail.allowedTransitions.includes(target) && <ActionForm key={target} target={target} detail={detail} done={refresh} cancel={() => setTarget(null)}/>}</section>
+    <ErrorDisplay error={ownershipError}/>{detail.fixedConfirmedAt && <p>The citizen confirmation records an earlier observation; later concerns may be reported privately.</p>}{((owned && user?.role==='CITIZEN' && ['DEPLOYED','IMPACT_EVALUATED'].includes(detail.status)) || user?.role==='ADMIN' || user?.role==='GOVERNMENT') && <ChallengeFollowUps challengeId={detail.id}/>} {owned && user?.role === 'CITIZEN' && ['DEPLOYED','IMPACT_EVALUATED'].includes(detail.status) && !detail.fixedConfirmedAt && <button disabled={busy} onClick={() => void confirm()}>Confirm fixed</button>}{busy && <Loading/>}</>}</>
 }

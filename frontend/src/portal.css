@@ -1,0 +1,152 @@
+:root {
+  --navy: #142d4e;
+  --page-gutter: clamp(1rem, 4vw, 2rem);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #202e3f;
+  background: #fff;
+}
+
+body {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.site-header {
+  border-top: 4px solid transparent;
+  border-image: linear-gradient(to right, #e7882d 33.33%, #fff 33.33% 66.67%, #21824e 66.67%) 1;
+}
+
+.site-masthead,
+.site-nav > ul,
+.site-content {
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-inline: var(--page-gutter);
+}
+
+.site-masthead,
+.site-account,
+.site-nav > ul,
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+
+.site-masthead {
+  justify-content: space-between;
+  padding-block: 1rem;
+}
+
+.site-title {
+  margin: 0;
+  color: var(--navy);
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.site-account {
+  font-size: .9375rem;
+  overflow-wrap: anywhere;
+}
+
+.site-nav {
+  background: var(--navy);
+}
+
+.site-nav > ul {
+  list-style: none;
+  margin-block: 0;
+  gap: 0 1.25rem;
+  padding-block: .25rem;
+}
+
+.site-nav a {
+  display: block;
+  padding-block: .5rem;
+  color: #fff;
+  text-decoration: none;
+  text-underline-offset: .3em;
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current='page'] {
+  text-decoration: underline;
+}
+
+.site-content {
+  padding-block: 1.5rem 2rem;
+}
+
+.home-intro {
+  padding: clamp(1rem, 4vw, 2rem);
+  background: #f2f5f8;
+  border: 1px solid #d8e0e8;
+}
+
+.home-intro h1 {
+  margin: 0;
+  color: var(--navy);
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  line-height: 1.2;
+}
+
+.home-intro p,
+.home-reports li {
+  max-width: 72ch;
+}
+
+.home-actions a,
+.home-reports a {
+  color: var(--navy);
+}
+
+.home-actions .home-primary {
+  padding: .625rem 1rem;
+  background: var(--navy);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  outline-color: var(--navy);
+}
+
+.home-primary:hover {
+  text-decoration: underline;
+}
+
+.home-reports > ul {
+  list-style: none;
+  padding: 0;
+}
+
+.home-reports li {
+  padding-block: .75rem;
+  overflow-wrap: anywhere;
+}
+
+.home-reports li + li {
+  border-top: 1px solid #d8e0e8;
+}
+
+.home-reports li > a {
+  font-weight: 600;
+}
+
+.home-reports li > p {
+  margin-block: .375rem;
+}
+
+.home-reports li > a + p {
+  color: #465970;
+  font-size: .9375rem;
+}
+
+.home-reports audio {
+  max-width: 100%;
+}

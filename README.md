@@ -1,230 +1,402 @@
-# SIH26043
+# SIH26043 — Societal Innovation Platform
 
-Phase 1 backend: Java 21 / Maven 3.9+, Spring Boot 3.3.5 and Python 3.11+ / FastAPI. Includes OTP/JWT, challenge workflow, AI fallback, duplicate review, university matching, projects, pledges, government analytics and 13 bare HTML pages. See [verification and production readiness](#verification-and-production-readiness) for acceptance results and production gaps.
+A platform connecting citizens, universities, industry and government to address community problems. Citizens report issues, administrators review and assign them, university teams develop solutions, industry and CSR partners pledge support, and government tracks deployment and impact.
 
-Run from the repository root. Install Python dependencies once:
+## Features
+
+- Citizen reports with location, private photo/audio attachments, reviewed transcripts and status tracking.
+- Public report explorer with district, category and status filters and lifecycle timelines for validated reports.
+- Separate recording consent, transcript publication and private correction or withdrawal requests with audited moderation.
+- Administrative moderation, private citizen clarification, duplicate review and merging, university matching and account provisioning.
+- University assignment inbox, proposal drafting and review, faculty teams, project milestones and next-action guidance.
+- Sponsor-backed projects with university estimates, sponsor offers and scope approval before assignment.
+- Industry project discovery and funding, in-kind and mentorship pledges, with delivery installments and university receipts.
+- Government dashboards for reports, participation, funding and outcomes, plus private follow-up on persistent or recurring deployed issues.
+- OTP login, JWT authentication, role-based access and in-app notifications.
+
+Reports follow an enforced lifecycle:
+
+```text
+SUBMITTED → VALIDATED → CATEGORIZED → ASSIGNED → PROPOSAL_CREATED
+    → INDUSTRY_CONNECTED → PROTOTYPE → PILOT → DEPLOYED → IMPACT_EVALUATED
+```
+
+Rejection and assignment decline/recall follow separate permitted transitions. The backend checks roles, ownership and required evidence, and records events and notifications for lifecycle changes.
+
+## Project structure
+
+| Directory | Purpose | Stack |
+| --- | --- | --- |
+| `frontend/` | Browser application for all five roles | React, TypeScript, Vite, Leaflet, Recharts |
+| `core-platform/` | REST API, authentication and business workflow | Java 21, Spring Boot 3, Maven, Spring Data JPA, Flyway |
+| `ai-service/` | Stateless classification, embeddings, transcription and proposal service | Python 3.11+, FastAPI |
+| `scripts/` | Acceptance tests and operational rehearsals | Python and shell |
+
+The frontend calls the Spring API using bearer tokens. Spring calls the FastAPI service through `AiClient` with short timeouts. Failed or low-confidence enrichment routes reports to manual review while preserving submission.
+
+New reports allow a title of up to 255 characters and a description of up to 10,000 characters, with a combined limit of 10,000 for the saved title, one space and saved description. The same limits apply to AI classification and proposal inputs; university names allow up to 255 characters. Oversized new reports return HTTP 400. Previously stored longer descriptions remain readable; proposal drafting returns a labelled template fallback for them without shortening the saved report.
+
+Development uses an in-memory H2 database. PostgreSQL is available through the production profile and optional Docker Compose database service.
+
+## Prerequisites
+
+- JDK 21 and Maven 3.9+.
+- Python 3.11+ with `venv` and `pip`.
+- Node.js 22.22.2+ on the 22.x line, or 24.15.0+ on the 24.x line, with npm, to satisfy the frontend tooling requirements.
+- Docker with Compose, only if using the optional PostgreSQL setup.
+
+Commands below use a POSIX shell and start from the repository root unless stated otherwise.
+
+Set `JAVA_HOME` to your JDK 21 installation. On macOS:
+
+```sh
+export JAVA_HOME=$(/usr/libexec/java_home -v 21)
+```
+
+Maven selects Java 21 for compilation and tests through toolchain discovery. For an installation it cannot discover, set `JAVA21_HOME` or register the JDK in `~/.m2/toolchains.xml`. Keep `JAVA_HOME` set to Java 21 when using `spring-boot:run`.
+
+## Run locally
+
+### 1. Prepare dependencies
+
+Create the Python environment and install service and test dependencies:
 
 ```sh
 python3 -m venv ai-service/.venv
-ai-service/.venv/bin/python -m pip install -e './ai-service[test]'
+ai-service/.venv/bin/python -m pip install -c ai-service/constraints.txt -e './ai-service[test]'
 ```
 
-Terminal 1 (AI service, default mock mode, no provider credentials):
+Install the locked frontend dependencies:
+
+```sh
+cd frontend
+npm ci
+```
+
+### 2. Start the supporting service
+
+In a terminal at the repository root:
 
 ```sh
 cd ai-service
-AI_MODE=mock .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 2>&1 | tee /tmp/sih-ai.log
+AI_MODE=mock .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Terminal 2 (core service, dev/H2):
+Mock mode requires no provider credentials. It uses deterministic classification, hash-based embeddings, a transcription stub and proposal templates. Real mode supports explicitly configured local English classification, embeddings, transcription and constrained draft proposals. Unavailable or low-confidence results preserve the existing manual fallbacks. [Setup and evaluation](ai-service/README.md#additional-local-evaluations)
+
+### 3. Start the backend
+
+In a second terminal at the repository root, with Java 21 selected:
 
 ```sh
-# macOS; on other systems set JAVA_HOME to your Java 21 installation
-export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-mvn -f core-platform/pom.xml clean verify
 AI_BASE_URL=http://localhost:8000 SPRING_PROFILES_ACTIVE=dev mvn -f core-platform/pom.xml spring-boot:run 2>&1 | tee /tmp/sih-core.log
 ```
 
-Terminal 3 (live acceptance; reads fresh OTPs from the dev log and adds records):
+The default `dev` profile applies Flyway migrations and seeds sample data: 10 universities, 30 faculty profiles, 20 reports, 8 projects, 5 industry organizations, a government organization and one user per role. Reports use Jharkhand districts and approximate coordinates; organization and faculty identities are fictional.
+
+**H2 data is lost when the backend stops.** Uploaded files are stored separately under `UPLOAD_DIR`, which defaults to `./uploads` relative to the backend working directory. The local log contains development OTPs; keep it private.
+
+### 4. Start the frontend
+
+In a third terminal at the repository root:
+
+```sh
+cd frontend
+npm run dev -- --host localhost --port 5173 --strictPort
+```
+
+Open [http://localhost:5173](http://localhost:5173). The frontend defaults to the API at `http://localhost:8080`.
+
+To change the API address, copy `frontend/.env.example` to `frontend/.env.local`, set `VITE_API_URL` to the backend origin **without `/api`**, and restart Vite. If the frontend origin changes, also update the backend's `CORS_ALLOWED_ORIGINS`.
+
+### Local service URLs
+
+| Service | URL |
+| --- | --- |
+| Frontend | [http://localhost:5173](http://localhost:5173) |
+| Backend health | [http://localhost:8080/actuator/health](http://localhost:8080/actuator/health) |
+| Swagger UI | [http://localhost:8080/swagger-ui/index.html](http://localhost:8080/swagger-ui/index.html) |
+| OpenAPI specification | [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs) |
+| FastAPI health | [http://localhost:8000/health](http://localhost:8000/health) |
+| FastAPI documentation | [http://localhost:8000/docs](http://localhost:8000/docs) |
+
+## Development login
+
+Open the frontend login page, enter a seeded phone number and request an OTP. Read the latest six-digit code from the backend terminal or `/tmp/sih-core.log`, then enter it in the browser. There are no passwords or fixed OTPs.
+
+| Role | Phone | Organization |
+| --- | --- | --- |
+| CITIZEN | `9000000000` | — |
+| ADMIN | `9000000001` | — |
+| UNIVERSITY | `9000000002` | University 1 |
+| INDUSTRY | `9000000003` | Industry 1 |
+| GOVERNMENT | `9000000004` | Government |
+
+New citizens can use registration. Administrators provision university, industry and government accounts by selecting a matching organization by name.
+
+OTPs expire after five minutes, are single-use and allow five incorrect attempts by default. Production instances sharing a PostgreSQL database and `JWT_SECRET` share the attempt counter, expiry and resend cooldown. Flyway V5 stores at most one OTP record per account. Its keyed digest uses an OTP-specific key derived from the signing secret. Changing the secret invalidates outstanding codes and tokens. After the cooldown, issuing a new code replaces the old one. A failed send invalidates the pending code, and failed delivery during registration rolls back the new account. JWTs expire after one hour by default; the frontend stores them in `sessionStorage`. Restarting the backend with its ephemeral development signing key invalidates existing tokens.
+
+For API clients, request an OTP with `POST /api/auth/otp/request`, verify it with `POST /api/auth/otp/verify`, and send the returned `accessToken` as `Authorization: Bearer <accessToken>`. Swagger UI's **Authorize** control accepts the access token.
+
+An active report submitter or active ADMIN can read its uploaded photo with `GET /api/challenges/{id}/photo` and a bearer token. The response contains the original image bytes, a detected `image/png`, `image/jpeg`, `image/webp` or `image/gif` content type, and `Cache-Control: no-store`. Other roles and other citizens cannot read it. Missing or invalid files return 404. The API never returns the private upload path.
+
+The public explorer lists validated reports by district. Exact coordinates are available to the submitting citizen, active admins and the assigned university in the report detail. `GET /api/challenges/{id}/audio` returns private recordings to the submitting citizen and active admins with a bearer token. Visitors can play recordings after the reporter opts in and the report is public. Audio responses use `Cache-Control: no-store`, and public access ends when consent is withdrawn or moderation hides the recording or report. Reviewed transcripts have their own publication control. [Publication workflow](frontend/README.md#citizen-publication-and-moderation)
+
+## Configuration
+
+Set environment variables in the terminal that starts the relevant service. The backend does not automatically load a root `.env` file.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SERVER_PORT` | `8080` | Backend port |
+| `SPRING_PROFILES_ACTIVE` | `dev` | `dev` for H2 and seeds; `prod` for PostgreSQL |
+| `AI_BASE_URL` | `http://localhost:8000` | FastAPI service address used by Spring |
+| `AI_TIMEOUT` | `2s` | Per-call timeout without retries |
+| `AI_RANKING_EMBEDDING_BUDGET` | `2s` | Stop starting uncached faculty embedding calls after this ranking budget |
+| `AI_CONFIDENCE_THRESHOLD` | `0.70` | Threshold for automatic enrichment acceptance |
+| `AI_MODE` | `mock` | FastAPI mode: `mock` or `real` |
+| `VITE_API_URL` | `http://localhost:8080` | Frontend API origin, configured through Vite |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:3000` in dev; empty in prod | Comma-separated frontend origins |
+| `UPLOAD_DIR` | `./uploads` in dev; required in prod | Absolute path to a private, persistent directory in prod |
+| `JWT_SECRET` | Ephemeral in dev; required in prod | Signing secret, at least 32 UTF-8 bytes |
+| `JWT_TTL` | `PT1H` | Token lifetime |
+| `OTP_TTL` | `PT5M` | OTP lifetime |
+| `OTP_RESEND_DELAY` | `PT30S` in prod; `PT0S` in dev | Per-account wait between sends, including after a successful login. Early requests return HTTP 429. Production requires a positive duration. |
+| `OTP_MAX_ATTEMPTS` | `5` | Incorrect OTP attempt limit |
+| `UNIVERSITY_RESPONSE_DEADLINE` | `P7D` | Assignment response window |
+| `DUPLICATE_SIMILARITY_THRESHOLD` | `0.85` | Minimum cosine similarity for duplicate candidates |
+| `DUPLICATE_RADIUS_KM` | `10` | Maximum distance for duplicate candidates |
+
+## Use PostgreSQL
+
+Start Docker, then run from the repository root:
+
+```sh
+export DB_PASSWORD='replace-with-a-local-password'
+docker compose --profile database up -d --wait postgres
+```
+
+The database is exposed at `localhost:5433`. Stop the H2 backend, then start it in a terminal with Java 21 and the same `DB_PASSWORD`:
+
+```sh
+# For a local PostgreSQL run on a single machine. Use a persistent mount in a container.
+export UPLOAD_DIR="$HOME/.local/share/sih-platform/uploads"
+(umask 077 && mkdir -p "$UPLOAD_DIR")
+export SPRING_PROFILES_ACTIVE=prod
+export DB_URL='jdbc:postgresql://localhost:5433/sih'
+export DB_USERNAME=sih
+export JWT_SECRET='replace-with-a-random-secret-of-at-least-32-bytes'
+export CORS_ALLOWED_ORIGINS='http://localhost:5173'
+mvn -f core-platform/pom.xml spring-boot:run
+```
+
+Flyway applies the schema and Hibernate validates it. A new production database has no seeded accounts or organizations. Production OTP sends return HTTP 503 pending an institution-owned delivery gateway. Use the dev profile for the seeded login walkthrough.
+
+PostgreSQL data persists in a named Docker volume. To stop the database while retaining data:
+
+```sh
+docker compose --profile database down
+```
+
+Run all production instances as the same service user and mount the same persistent POSIX directory at the same absolute `UPLOAD_DIR`. The directory must exist, be writable, and have mode `0700` before startup. For an upgrade, mount the existing attachments at their recorded absolute paths. Back up the files with the database. The service stores new files privately, ignores client filenames, checks declared media types and file signatures, enforces the per-file limit (1 MiB by default), and removes new files if submission rolls back. Signature checks do not fully decode media. To return to H2, stop the backend and use the explicit `SPRING_PROFILES_ACTIVE=dev` startup command above.
+
+### Bootstrap production accounts and organizations
+
+On the operator host, use Java 21, the packaged backend JAR and the production database settings (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`). Confirm the target database before running the command. It applies Flyway migrations, runs a single database operation and exits. The HTTP server and development seeding are absent from this command. Keep operator input files private and retain the returned account and organization UUIDs in the institution's restricted records.
+
+```sh
+onboard() {
+  java -Dloader.main=in.sih.operator.ProductionOnboarding \
+    -cp core-platform/target/core-platform-0.0.1-SNAPSHOT.jar \
+    org.springframework.boot.loader.launch.PropertiesLauncher "$1"
+}
+
+onboard bootstrap-admin < /secure/path/first-admin.json
+onboard add-organization < /secure/path/university.json
+onboard add-organization < /secure/path/industry.json
+onboard add-organization < /secure/path/government.json
+```
+
+- `bootstrap-admin` takes `name` and `phone`. Use the exact approved phone string for subsequent sign-in. Repeating it for an existing active administrator returns the same account ID. A different phone requires there to be zero active administrators. A phone already registered to an inactive account or another role is refused.
+- `add-organization` takes `type` (`UNIVERSITY`, `INDUSTRY`, or `GOVERNMENT`), `name`, `description`, `address`, `latitude`, and `longitude`. The exact type and trimmed, case-sensitive name identify the organization on repeat runs. A repeat returns its existing ID and preserves its metadata and memberships. If a concurrent operation reports a conflict, repeat the same command and input.
+- Once delivery is available, the administrator uses `/admin/accounts` to provision the approved partner accounts under their organizations. An active administrator can add another administrator through `POST /api/users` with `role` set to `ADMIN` and no `organizationId`.
+
+To remove access, save the departing account's UUID in a private JSON file as `{"id":"<account UUID>"}` and run `onboard deactivate < /secure/path/departing-account.json`. The command can be repeated. The account and its history are retained. OTP requests and verifications for that account fail, and issued JWTs receive HTTP 401 on the next authenticated request. A request already authenticated may finish.
+
+For admin recovery, have a reachable administrator provision the approved replacement through the API, confirm the replacement can sign in, then deactivate the former account. If no administrator can sign in, the operator deactivates every unrecoverable active administrator and runs `bootstrap-admin` with the replacement's approved, unused phone. Verify the replacement can sign in and the former token returns HTTP 401. Account recovery requires a working OTP gateway.
+
+## Tests and builds
+
+Run these commands from the repository root:
+
+```sh
+# Backend tests and executable JAR
+mvn -f core-platform/pom.xml clean verify
+
+# FastAPI tests
+(cd ai-service && .venv/bin/python -m pytest -q)
+
+# Frontend lint, type checks, production build and unit tests
+(cd frontend && npm run lint && npm run build && npm test)
+```
+
+The backend JAR is written to `core-platform/target/core-platform-0.0.1-SNAPSHOT.jar`. Frontend build output is written to `frontend/dist/`; static hosting must serve `index.html` for browser routes.
+
+### PostgreSQL workflow verification
+
+With Docker running, execute `./scripts/postgres-workflow.sh` from the repository root. The runner starts a disposable PostgreSQL 16 container on a random loopback port, runs the workflow tests, and removes the container and its data on exit. Run the regular Maven verification above for the H2 suite.
+
+The tests load the production Spring profile with test-only users, simulated authenticated requests and a stub AI client. They exercise the controllers from submission through impact evaluation, including simultaneous merges and first pledges, rollback after a pledge write, and event and notification checks after restarting the Spring application context.
+
+Run `./scripts/postgres-workflow.sh durability` to start two local application instances on disposable PostgreSQL, race OTP requests and verification, split failed attempts between instances, then reopen the application and check the pending OTP and attachment bytes. This test captures codes in memory and sends no SMS.
+
+Run `./scripts/postgres-workflow.sh onboarding` to test repeatable bootstrap, real JWTs through the production-profile security filters, partner provisioning, replacement admin access, deactivation and citizen return to a saved report. OTP delivery is captured in memory.
+
+Run `./scripts/postgres-workflow.sh clarification` to verify the V5-to-V6 upgrade, competing private questions/replies, races with moderation/merge, transactional rollback and retained private history after reopening the application context.
+
+Run `./scripts/postgres-workflow.sh publication` to verify the V11-to-V12 upgrade, private legacy audio, publication and moderation racing on the same report, and retained access controls after reopening the application context.
+
+Run `./scripts/postgres-workflow.sh followup` to verify the V8-to-V9 upgrade, citizen issue-report retries, competing government reviews, confirmation/impact races, notification rollback and retained private follow-up history after reopening the application context.
+
+Run `./scripts/postgres-workflow.sh fulfillment` to verify the V11 ordinary-pledge retry key alongside installment accounting, the legacy upgrade, concurrent requests and replay after a fresh application context. An ordinary `POST /api/projects/{id}/pledges` requires a UUID `submissionKey`; first creation returns 201, an identical retry returns 200, and a changed request with that key returns 409. Keys are scoped to the project and industry organization. Sponsor-pilot confirmation retains its separate action.
+
+### Operational monitoring and recovery
+
+Unexpected API 500 responses include `X-Request-Id` and a matching JSON `requestId`. Search the server log for that ID to find the HTTP method, route pattern, exception class and source location. Diagnostics omit request data and raw exception messages. Expected validation, authorization and conflict errors keep their existing responses without an unexpected-error log.
+
+An ADMIN bearer token can read `GET /actuator/metrics` and `GET /actuator/metrics/{name}`. Each timer exposes COUNT, TOTAL_TIME and MAX for this application instance since startup. Filter with `?tag=operation:intake`, for example, on `platform.ai.fallback`.
+
+| Timer | What it measures |
+| --- | --- |
+| `platform.ai.calls` | Outbound HTTP attempts and elapsed time, grouped by classify, embed, transcribe or draft-proposal, including failed attempts |
+| `platform.ai.fallback` | Time to reach manual intake review, manual transcription, template draft or faculty rule scoring. Faculty counts one decision per profile |
+| `platform.assignments.overdue` | Newly flagged assignments after transaction commit and elapsed time from processing that assignment through commit |
+| `platform.otp.delivery.failures` | Failed sends and time spent attempting delivery |
+
+Operation tags are fixed names. Metrics contain no submitted content, phone numbers, codes or tokens. In-app notifications commit with the workflow. Production SMS and external email are disabled.
+
+`GET /actuator/metrics/platform.moderation.oldest.pending` reports the elapsed seconds since the oldest report in the admin Moderation queue was submitted. An empty queue reports zero. The Moderation tab and gauge share the same filter. Submitted and validated reports are pending, as are categorized reports with an unresolved moderation or duplicate flag. Merged, rejected and assigned reports leave this queue. The queue size is available as `totalElements` on `GET /api/admin/challenges?queue=moderation&size=1`. Track the publication, allocation and overdue queues in their respective tabs.
+
+Run `./scripts/postgres-workflow.sh recovery` with Docker running. The drill quiesces its disposable fixture before pairing a PostgreSQL custom-format dump with an archive of the private uploads. It restores into a fresh database and an empty volume location at the same absolute path, compares project, challenge, event and notification rows, then checks both attachment paths, bytes and private permissions. For a deployment backup, pause writers across all instances until both snapshots are complete. Restore the matching pair at the recorded mount path before resuming intake.
+
+### Release, recovery and rollback on the target host
+
+Before the rehearsal, record the host, public hostname, deployment and backup owners, secret store, private upload mount, off-host backup destination, maximum data loss (RPO) and maximum recovery time (RTO). Use a rehearsal database, upload volume and credentials dedicated to this exercise. Agree how the operator will pause intake and stop every writer, including scheduled jobs and account operators.
+
+1. **Build the release.** Record the source commit with `git rev-parse HEAD` and run the tests and builds above. Build the frontend with `VITE_API_URL` set to the final HTTPS origin without `/api`. Record the executable JAR and frontend bundle hashes, Java, Node, Python and PostgreSQL versions, the latest applied Flyway migration, and hashes for any enabled models. Scan the resolved Maven runtime dependencies, npm lockfile and installed Python packages against current advisories. Keep the scan findings and release decision with the release record. Retain the previous artifacts and their configuration alongside the candidate.
+2. **Configure and start.** Use the host service manager to start PostgreSQL and the private upload mount before the Java service, restart services after failure, and start them after reboot. Run Java 21 under a service account with `SPRING_PROFILES_ACTIVE=prod`, `SERVER_ADDRESS=127.0.0.1` for a same-host proxy, and production settings from the restricted environment file or secret store. Only the service account needs access to the upload directory, mounted at the recorded absolute `UPLOAD_DIR` with mode `0700`. Bind the same-host FastAPI service to loopback. Keep PostgreSQL and model sockets reachable only by their consumers. Set disk limits or quotas and use local Spring `/actuator/health` and FastAPI `/health` probes. AI failure should trigger an alert while the API continues accepting reports for manual review.
+3. **Configure the HTTPS proxy.** Serve the frontend bundle and fall back to `index.html` for browser routes. Route `/api` and `/api/` requests and descendants unchanged to Spring. Keep management routes private and prevent static fallback for API and management paths. Use the exact approved HTTPS origin in `CORS_ALLOWED_ORIGINS`. Use a bounded request size at the proxy (3 MiB accommodates two 1 MiB files and the report fields) and retain Spring's 1 MiB per-file limit. Keep credentials and private request data out of proxy logs and disable proxy caching for API responses. Check HTTPS, certificate renewal, a direct browser deep link and authenticated upload from another device. Verify an oversized body is rejected at the proxy and an oversized file below the proxy limit is rejected by Spring. Verify an anonymous request cannot read metrics, a new production database has no demo accounts, and no OTP appears in logs. In the rehearsal, stop FastAPI and confirm an authenticated report submission persists in the admin manual-review queue. Production sign-in acceptance requires an institution-owned OTP gateway.
+4. **Take a paired backup.** Pause intake, let in-flight requests finish and stop every database and upload writer. In a private staging directory for one unique backup pair, run the following as an operator authorized to read both data stores. Export `PGSERVICE` with the libpq service name for the rehearsal source database and `UPLOAD_DIR` with its mounted absolute directory.
+
+   ```sh
+   (
+     set -eu
+     umask 077
+     pg_dump --dbname="service=$PGSERVICE" --format=custom --file=db.dump
+     tar -C "$UPLOAD_DIR" -cpf uploads.tar .
+     shasum -a 256 db.dump uploads.tar > SHA256SUMS
+   )
+   ```
+
+   Record the pair ID, database identity, `UPLOAD_DIR`, release ID, snapshot cutoff in UTC and completed checksum. Resume writers once both snapshot files are complete. Schedule the same coordinated job through the host scheduler and publish the checked pair to the protected, independent backup destination. Treat it as recoverable once both files and the manifest are verified there. Keep the backup encrypted, restrict reads and configure a late or failed backup alert to the accountable operator.
+5. **Restore and verify.** Download one matching pair, run `shasum -a 256 -c SHA256SUMS`, and confirm that `PGSERVICE` now points to a fresh isolated restore database. Mount an empty private volume at the recorded `UPLOAD_DIR` on the isolated restore host or namespace. Restore the archive under the service user and the database under its intended owner.
+
+   ```sh
+   pg_restore --exit-on-error --single-transaction --no-owner --no-privileges --dbname="service=$PGSERVICE" db.dump
+   tar -C "$UPLOAD_DIR" -xpf uploads.tar
+   ```
+
+   Start the recorded release against the restored pair. Compare a report, its ordered event history, a project, a notification and the original attachment hashes. Confirm the submitter can read their private bytes and an unrelated account and an anonymous visitor are denied. Restart and repeat the reads. Record the snapshot cutoff, simulated failure time and time service verification finished, then compare data loss and elapsed recovery time with the agreed RPO and RTO.
+6. **Rehearse a failed release.** Pause intake and stop writers at the failed release. Take a fresh pair before changing anything so writes made after the earlier recovery point can be reconciled. Use the previous application with the current database only after rehearsing that pair of versions on a copy and confirming schema validation, access controls and the write path. If incompatible, rehearse the forward fix or restore the earlier pair in isolation and reconcile intervening writes before switching traffic. Keep the failed database and files available to the operator until reconciliation is verified. Have a second operator follow this runbook from the release record, restart the stack and return service. Record the observed rollback boundary, elapsed time and evidence in the institution's release record.
+
+### Peak traffic and moderation rehearsal
+
+Record the release, expected peak submissions per minute, concurrent users, usual upload sizes, nearby report and faculty counts, and the agreed p95, unexpected error, queue age and catch-up thresholds before running the exercise. Use isolated staging with synthetic accounts, reports and media. Gather Hikari active, pending and maximum connection counts, service RSS and storage usage during each phase. Compare successful submissions with a database count for the unique synthetic title and check citizen readback.
+
+Use the test extra in the pinned AI Python environment to run the intake client. Create a mode-0600 fixture JSON file with `citizen_tokens` (an array), `admin_token`, `reference_id` (an existing categorized report with nearby comparable embeddings), and `report` (a valid challenge request with a unique synthetic title in the dense district). Use short-lived sessions for controlled staging accounts. Keep the fixture outside the source tree and remove it after the rehearsal using the host's normal secret handling process.
+
+```sh
+ai-service/.venv/bin/python scripts/rehearse-intake.py \
+  --url https://staging.example.invalid --fixture /private/rehearsal/fixture.json \
+  --photo /private/rehearsal/fixture.png --audio /private/rehearsal/fixture.wav \
+  --bursts 2 --concurrency 12 --intake-p95 5
+```
+
+Measure cold and warm versions of the selected models. Repeat with AI slower than the configured Java timeout and with AI stopped. In both outage cases add `--expect-manual` and use a fresh synthetic title for each run. The client measures intake, public exploration, duplicate lookup and university ranking and reads back the acknowledged reports and both attachments as their owners. Walk through registration, sign-in and multipart submission on a controlled phone using the staging gateway before final acceptance. Capture client aggregates, pool and host samples, and fallback timer counts.
+
+For each shift, name a primary moderator and backup. Have the primary request clarification on an outage report. Have its citizen reply and the backup pick up the private history, review duplicate candidates, validate and categorize the report, and assign it. At handover, record queue counts, age, any reports waiting on a reply and who owns the next action in the institution's restricted operations channel. Time the return to the agreed queue baseline from the last outage acknowledgement and confirm every acknowledged report can still be retrieved.
+
+Configure the institution's existing monitor with these checks and send test alerts to the on-duty operator and backup. Record delivery and acknowledgement without copying private content into alerts.
+
+| Signal | Measurement and test |
+| --- | --- |
+| Oldest pending review | Poll the admin-only queue metric with approved operator access. Compare with the agreed age limit. Verify an overdue synthetic item alerts and that clearing it resets the signal. Treat an unavailable metric as a monitoring failure. |
+| Failed or late paired backup | Alert immediately if the host scheduler reports a failed backup job. Independently alert if the latest verified pair's snapshot cutoff at the protected destination exceeds the agreed backup interval and grace period. Advance the recorded cutoff only after both files and the manifest verify at that destination. Rehearse a failed dump against the disposable destination and confirm the cutoff stays at the previous verified pair. |
+| Low disk space | The production Spring health probe checks the upload filesystem. Set `MANAGEMENT_HEALTH_DISKSPACE_THRESHOLD` to the approved headroom (for example, `2GB` on a suitably sized volume) and alert when the local health endpoint returns 503. Use the host's filesystem monitor to check available bytes on separate PostgreSQL and backup volumes. Verify the upload alert in rehearsal by temporarily setting the threshold above available space and then restoring it. |
+
+Record measured values, staff acknowledgement and the resulting intake cap in the institution's release record.
+
+### Matching and dashboard measurements
+
+Run `mvn -f core-platform/pom.xml -Dtest=MatchingPerformanceTest,AnalyticsServiceTest test` for H2 or `./scripts/postgres-workflow.sh matching` for disposable PostgreSQL 16. Both use the dev fixture (20 challenges, 8 projects, 10 universities, 30 faculty), including a matching report pair, one overdue assignment and a deterministic in-process embedding stub. Each measured operation starts with a cleared JPA persistence context. The repeat ranking keeps the faculty vector cache.
+
+| Operation | SQL statements before → after | Entities loaded before → after | Embedding calls before → after | H2 ms before → after | PostgreSQL ms before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Discover two projects with milestones | 11 → 2 | 18 → 6 | 0 → 0 | 7.6 → 2.9 | 11.9 → 4.5 |
+| Government dashboard | 27 → 3 | 112 → 0 | 0 → 0 | 19.6 → 10.3 | 29.8 → 11.4 |
+| Find nearby duplicates | 1 → 1 | 20 → 1 | 0 → 0 | 4.0 → 4.3 | 5.1 → 5.5 |
+| Rank universities, cold cache | 34 → 4 | 66 → 40 | 30 → 12 | 18.3 → 11.5 | 29.6 → 15.6 |
+| Repeat ranking | 34 → 4 | 66 → 40 | 30 → 0 | 9.7 → 4.2 | 18.7 → 7.4 |
+| Flag one overdue assignment and notify | 9 → 9 | 22 → 3 | 0 → 0 | 8.0 → 5.5 | 11.2 → 9.2 |
+| Check again with nothing overdue | 1 → 1 | 20 → 0 | 0 → 0 | 1.1 → 0.5 | 1.7 → 1.0 |
+
+Counts matched on both databases. Milliseconds are single local observations and include query execution, mapping and flush. The automated checks use result and work counts rather than timing thresholds. Duplicate lookup still applies the inclusive cosine and Haversine checks after selecting compatible reports in a latitude band. The dashboard aggregates over report, pledge and lifecycle history, so its database cost grows with the dataset even though its query count stays fixed.
+
+Ranking caches up to 512 successful, compatible faculty embeddings per application instance. The key includes the exact faculty input, the challenge embedding model and its dimensions. Identical faculty inputs share a vector. Edits and incompatible model versions miss the cache. On an AI failure, cached matches remain usable and uncached faculty receive rule scores. A restart clears the cache.
+
+Proposal drafting fetches only the acting university's faculty and expertise. On the 10-university, 30-faculty dev fixture, a draft loaded 3 faculty with 4 SQL statements and 1 AI call. Ranking starts no new uncached embedding call after its 2-second budget; cached vectors still count and other faculty receive rule scores. An in-flight call can take up to `AI_TIMEOUT` (2 seconds by default), so embedding work can take approximately 4 seconds before database and scoring time. A slow-call fixture used 4 SQL statements, loaded 40 entities and made 1 embedding call; cold and repeated normal rankings made 12 and 0 calls respectively. These are local observations, not production latency guarantees.
+
+### Live HTTP scenario
+
+With dev backend and mock FastAPI running, use the backend log from the startup command:
 
 ```sh
 python3 scripts/e2e.py --core-log /tmp/sih-core.log --ai up
-# Stop only the AI service with Ctrl-C in terminal 1; leave core running.
-python3 scripts/e2e.py --core-log /tmp/sih-core.log --ai down
-# Restart AI with terminal 1's command when finished.
 ```
 
-Both runs use actual HTTP and all five seeded OTP logins, merge two nearby reports,
-create a proposal and faculty team, pledge INR 50,000, verify PILOT dashboard deltas,
-then verify deployment, impact evaluation and citizen feedback. During an outage,
-classification and duplicate review are manual and the draft uses a template.
-Run against dev data without concurrent writes; each run leaves its records behind.
-`--core-url` and `--ai-url` override the defaults; the core AI_BASE_URL must match.
-The log contains dev OTPs: keep it local and delete it when finished.
+The scenario logs in as all five roles and exercises submission, duplicate merge, allocation, proposals, teams, pledges, milestones, deployment, impact evaluation and citizen feedback. It adds records and compares analytics deltas; avoid concurrent writes during the run.
 
-Full test suites:
+To verify outage fallback, stop only FastAPI and leave the backend running:
 
 ```sh
-mvn -f core-platform/pom.xml clean verify
-(cd ai-service && .venv/bin/python -m pytest -q)
+python3 scripts/e2e.py --core-log /tmp/sih-core.log --ai down
 ```
 
-Use a Java 21 `JAVA_HOME` (macOS: `export JAVA_HOME=$(/usr/libexec/java_home -v 21)`). Default profile is `dev`: Flyway creates all tables, Hibernate validates mappings, then the dev-only seeder logs 10 clearly synthetic universities, 30 fictional faculty profiles, 20 challenges across seven categories and all lifecycle states, 5 synthetic industry organizations, one synthetic government organization and five users (one per role). Challenges use real Jharkhand district names and approximate district-center coordinates. Seed data includes lifecycle events and notifications, four project/team records, pledges and completed pilot milestones; one report is a merged duplicate and one challenge is marked for manual review. All institution, company and faculty labels are fictional. H2 data disappears when the JVM stops.
+Restart FastAPI afterward. Use `--core-url` and `--ai-url` if service addresses differ from the defaults.
 
-The Maven build automatically selects an installed Java 21 JDK for compilation and tests, even if `mvn --version` reports another Java version. A Java 21 JDK must be installed; for a nonstandard installation, set `JAVA21_HOME` to its directory or register it in `~/.m2/toolchains.xml`. This uses Maven's [JDK toolchain discovery](https://maven.apache.org/plugins/maven-toolchains-plugin/toolchains/jdk-discovery.html). Without a matching JDK, the build stops during validation. Setting only the Java bytecode target does not select the test JVM: running tests on Java 25 previously caused Mockito's Byte Buddy instrumentation to fail with `Java 25 (69) is not supported`. Keep `JAVA_HOME` on Java 21 when using `spring-boot:run` directly.
+### Browser tests
 
-- Swagger UI: http://localhost:8080/swagger-ui/index.html
-- OpenAPI JSON: http://localhost:8080/v3/api-docs
-- Health: http://localhost:8080/actuator/health
-
-Repositories use JPA; schema changes belong in new Flyway migrations. Lifecycle and assignment ownership rules are enforced by the workflow service. Project/team and pledge APIs are implemented.
-
-## Switching to a permanent database
-
-1. Start Docker Desktop (or another Docker daemon).
-2. From the repository root, set a local password and start the optional database:
-
-   ```sh
-   export DB_PASSWORD='replace-with-a-local-password'
-   docker compose --profile database up -d --wait postgres
-   ```
-
-3. Stop the dev application, then start against PostgreSQL using these environment variables:
-
-   ```sh
-   export SPRING_PROFILES_ACTIVE=prod
-   export DB_URL='jdbc:postgresql://localhost:5433/sih'
-   export DB_USERNAME=sih
-   export JWT_SECRET='replace-with-a-random-secret-of-at-least-32-bytes'
-   # Keep DB_PASSWORD from step 2 in this shell.
-   mvn -f core-platform/pom.xml spring-boot:run
-   ```
-
-   Flyway applies the same V1–V3 SQL automatically; Hibernate validates it. The prod profile never seeds sample data. Check startup for migration success and open `/actuator/health` and Swagger UI. Prod requires all three DB variables and JWT_SECRET, with no credential defaults. OTP delivery is not configured in prod; auth OTP requests return 503 until a real delivery implementation is supplied.
-
-4. Restart the app with the same environment to retain data. `docker compose --profile database down` stops PostgreSQL while preserving its named volume. Do not remove the volume if you need the data.
-5. To return to temporary H2, stop the app, run `unset SPRING_PROFILES_ACTIVE DB_URL DB_USERNAME DB_PASSWORD`, then run the default startup command.
-
-The SQL uses UUID, standard text/numeric/boolean/date/timestamp types and foreign keys; no vendor-specific extensions. PostgreSQL execution must be verified with a running daemon; a Docker client alone is insufficient.
-
-## Authentication
-
-API clients use `Authorization: Bearer <accessToken>`; no session or cookie authentication is enabled yet.
-
-- `POST /api/auth/register` with `{"name":"Example","phone":"9876543210"}` creates a CITIZEN and starts OTP verification. Client-supplied roles never grant privileges. Duplicate phones return 409.
-- `POST /api/auth/otp/request` with `{"phone":"9000000000"}` starts login for an existing active user. Read the random six-digit OTP from the dev console.
-- `POST /api/auth/otp/verify` with `{"phone":"9000000000","otp":"<six digits>"}` returns `accessToken`, `tokenType` (`Bearer`) and `expiresAt`.
-- `GET /api/users/me` returns the authenticated user's ID, name and role.
-
-Seeded login credentials (dev only; no passwords or fixed OTP):
-
-| Role       | Phone        | Organization |
-| ---------- | ------------ | ------------ |
-| CITIZEN    | `9000000000` | —            |
-| ADMIN      | `9000000001` | —            |
-| UNIVERSITY | `9000000002` | University 1 |
-| INDUSTRY   | `9000000003` | Industry 1   |
-| GOVERNMENT | `9000000004` | Government   |
-
-Each uses the OTP request/verify flow above; read a fresh six-digit code from the core console. Swagger's **Authorize** accepts the returned access token.
-
-OTPs expire after `OTP_TTL` (default `PT5M`), are single-use and allow `OTP_MAX_ATTEMPTS` (default 5) wrong attempts. Requesting another OTP replaces the previous one. Pending OTPs are held in memory and disappear on restart. OTPs are printed only in dev. JWTs use HS256, expire after `JWT_TTL` (default `PT1H`) and use an ephemeral dev key unless `JWT_SECRET` is set. Prod requires a secret of at least 32 UTF-8 bytes. Restarting with an ephemeral key invalidates existing tokens.
-
-Run auth integration tests with `mvn -f core-platform/pom.xml -Dtest=AuthIntegrationTest test`. Tests use MockMvc, the real seeder, actual OTP verification and signed JWTs, plus test-only role endpoints; they do not implement challenge logic.
-
-## Challenge intake and workflow
-
-`POST /api/challenges` requires a citizen token. Send JSON such as:
-
-```json
-{
-  "title": "Unsafe water",
-  "description": "Village taps supply dirty water",
-  "latitude": 20.1,
-  "longitude": 77.1,
-  "district": "Example",
-  "category": "WATER_SANITATION",
-  "affected_people": 12
-}
-```
-
-`category` may be omitted or null; `affected_people` (also accepted as `affectedPeople`) defaults to 1 and must be positive. Title, description, district and valid coordinates are required. To attach files, use multipart form data with an `application/json` part named `challenge` containing the same JSON, and optional `photo` (`image/*`) and `audio` (`audio/*`) parts. Uploads use generated filenames under `UPLOAD_DIR` (default `./uploads`, relative to the application working directory); paths are stored privately in the database. Rolled-back transactions remove uploaded files. Spring's default multipart limits apply (1 MB per file, 10 MB per request). Local disk must persist alongside the database if uploads are to survive deployment/restarts.
-
-- Public `GET /api/challenges?district=Example&category=WATER_SANITATION&status=SUBMITTED&page=0&size=20` combines optional filters. District matches exactly, ignoring case. Page size is 1–100. `GET /api/challenges/{id}` returns the same sanitized fields. Responses omit user contact details, disk paths and internal moderation/AI data.
-- `POST /api/challenges/{id}/transitions` takes `{"toState":"VALIDATED","reason":"Reviewed"}`. The table in PLAN.md determines roles and guards; invalid edges return 409 with both states, and wrong roles return 403. Categorization accepts `category`; impact evaluation requires `impactSummary`. Rejection, pilot approval and deployment require a nonblank reason.
-- Admin `POST /api/admin/challenges/{id}/assignment` takes `{"universityId":"<UUID>"}`. It assigns only a university and sets a response deadline using `UNIVERSITY_RESPONSE_DEADLINE` (default `P7D`). University `POST /api/challenges/{id}/assignment-response` takes `{"response":"ACCEPTED"}` or `{"response":"DECLINED","reason":"No capacity"}`. Decline clears the assignment and returns to CATEGORIZED. Acceptance leaves the lifecycle at ASSIGNED; pending overdue assignments await admin action.
-- The generic transition endpoint cannot create assignments, projects or pledges. The workflow service also requires an accepted assignment and persisted proposal, a valid persisted pledge, completed prototype milestone evidence, or an impact summary for the applicable later states. Use the dedicated project and pledge APIs to create those resources.
-- Submitter-only `POST /api/challenges/{id}/confirm-fixed` records idempotent citizen feedback at DEPLOYED or IMPACT_EVALUATED. It stores `fixedConfirmedAt` and an audit event without changing lifecycle state.
-
-Submission and every transition persist an event and notifications atomically. Notifications go to the submitter, active admins and relevant university accounts (including the former university on recall/decline). Console SMS/email placeholders run after commit. Submissions use best-effort AI classification and embedding; admin validation is always required.
-
-Run workflow checks with `mvn -f core-platform/pom.xml -Dtest=TransitionPolicyTest,WorkflowServiceTest,WorkflowIntegrationTest test`, then the full suite with `mvn -f core-platform/pom.xml test`. Mockito-based tests require JVM attachment permission on this machine.
-
-## AI enrichment and matching (milestone 6)
-
-Start `ai-service` as documented in its README, then start core-platform. `AI_BASE_URL` defaults to `http://localhost:8000`; `AI_TIMEOUT` defaults to `2s` per call (connection included, no retries), and `AI_CONFIDENCE_THRESHOLD` to `0.70`. Submissions call classify and embed, retain suggestions and model-tagged vectors, and stay SUBMITTED until admin validation. Invalid, low-confidence, failed or timed-out AI calls return a usable submission with `aiStatus=MANUAL_REVIEW` and internal moderation notes.
-
-Admin APIs (Bearer JWT required):
-
-- `GET /api/admin/challenges?queue=moderation|allocation|overdue&page=0&size=20` lists review details.
-- `PATCH /api/admin/challenges/{id}/classification` with `{"category":"HEALTH"}` confirms the category without bypassing workflow transitions.
-- `GET /api/admin/challenges/{id}/duplicates` lists compatible semantic matches within the configured radius. Defaults: `DUPLICATE_SIMILARITY_THRESHOLD=0.85`, `DUPLICATE_RADIUS_KM=10`; both boundaries are inclusive.
-- `POST /api/admin/challenges/{id}/merge` with `{"originalId":"uuid"}` links an unallocated duplicate and adds its affected people to the original exactly once. Merged duplicates cannot be allocated or used as originals; manual merges are allowed even when AI has no suggestion.
-- `GET /api/admin/challenges/{id}/university-matches` ranks universities by their best faculty score and includes ranked faculty and reasons. Scores combine embedding similarity (50%), category expertise (20%), proximity (15%), capacity (10%) and past acceptance rate (5%). No response history uses a neutral 50% acceptance rate. Only matching models and dimensions are compared. Faculty profile embeddings are requested when ranking; unavailable AI falls back to rules. This minimal implementation scans profiles/challenges in memory.
-- Existing `POST /api/admin/challenges/{id}/assignment` accepts any university selected by the admin, including one outside the ranking's top choice.
-
-University accept/decline must arrive strictly before the stored UTC deadline (`UNIVERSITY_RESPONSE_DEADLINE`, default `P7D`). The deadline job runs every 60 seconds (`workflow.deadline-check-interval` in milliseconds), flags unanswered overdue assignments once, and notifies users. State stays ASSIGNED until admin recall and reassignment. Response history survives recall/decline and informs subsequent rankings. V3 adds portable matching flags and assignment history. V1–V3 migrations and schema validation were verified on H2 and PostgreSQL 16; see the verification section below.
-
-## Verification and production readiness
-
-Verified 2026-11-15 on Java 21.0.9, Maven 3.9.11, Python 3.12.0, mock-mode FastAPI/Uvicorn and PostgreSQL 16. Python 3.11 was not installed locally and was not separately tested.
-
-## Final results
-
-| Check                                                                     | Result | Evidence                                                                                                                             |
-| ------------------------------------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Full core suite: `mvn -f core-platform/pom.xml clean verify` with Java 21 | PASS   | 692 tests; 0 failures, errors or skips; executable jar packaged                                                                      |
-| Full AI suite: `cd ai-service && python3 -m pytest -q`                    | PASS   | 7 tests                                                                                                                              |
-| Live story, core + mock AI running                                        | PASS   | `python3 scripts/e2e.py --core-log /tmp/sih-m9-core.log --ai up`; challenge `d66a74fd-f646-4088-ad66-a3bd5834a1ee`                   |
-| Same live story, AI process stopped, core still running                   | PASS   | `python3 scripts/e2e.py --core-log /tmp/sih-m9-core.log --ai down`; challenge `f35f2ede-e5ba-45d2-8a3a-2a3f64ff63de`                 |
-| H2 live startup and health                                                | PASS   | Dev seeder, V1–V3 migrations, Hibernate validation; `/actuator/health` UP                                                            |
-| Live Swagger UI and OpenAPI                                               | PASS   | `/swagger-ui/index.html` and `/v3/api-docs` HTTP 200                                                                                 |
-| PostgreSQL 16 fresh migration and prod-profile startup                    | PASS   | Isolated `sih_m9` database on port 5433 applied V1–V3; all Flyway success flags true; Hibernate validation passed; health UP on 8081 |
-| Bare HTML page routing and role gates                                     | PASS   | 8 PageController tests included in core suite; no browser form journey claimed                                                       |
-
-First live attempts failed classification/proposal checks. Fixes: force Java AI HTTP/1.1 (Uvicorn rejected h2c upgrade request bodies); populate proposal expertise from faculty; eagerly fetch actor organization for access after the lookup transaction ends. Regression assertions cover each issue. Both full suites and both live scenarios passed after fixes. A script assertion expecting government notifications was corrected: planned recipients are citizens, admins, relevant university users and supporting industry users. All roles can read their own notification endpoint.
-
-## Repeatable live scenario
-
-Use the exact setup, service, OTP and test commands in [README.md](README.md). The standard-library script uses real HTTP, freshly printed dev OTPs and issued bearer JWTs; it does not sign tokens, access the database or replace endpoints with stubs. It needs a readable core log and dev seeds. Run without concurrent writes. Runs add records and compare dashboard deltas, so they can repeat without restarting core.
-
-A citizen reports contaminated borewell drinking water in Gumla. The single-category contract returns `WATER_SANITATION` for this water/public-health concern; there is no combined Water/Public Health enum. Two reports use identical text at coordinates about 111 metres apart. Hash-based mock embeddings are identical, testing real duplicate flagging and admin merge deterministically, without establishing semantic model quality. Merge and repeat merge leave 15 affected people on the original.
-
-Admin confirms category, validates, categorizes and allocates to University 1 (an allowed ranking override). Its user accepts, requests a labeled draft, saves a reviewed proposal and creates a two-faculty team. Industry 1 pledges INR 50,000. Completed prototype evidence permits PROTOTYPE; government approves PILOT. The script checks PILOT, district, category, university, industry and funding deltas and government project access, then verifies DEPLOYED, IMPACT_EVALUATED, citizen feedback and resolved counts. District analytics currently count original and merged reports; these are report counts, not deduplicated incident counts.
-
-For the second run the AI process is actually stopped; a connection-failure check confirms this. Submissions succeed and remain SUBMITTED with MANUAL_REVIEW, moderation reasons and no fabricated category suggestion. There are no semantic duplicate candidates without embeddings. Admin classifies and merges manually; ranking uses rules, drafting returns TEMPLATE_FALLBACK, and the workflow completes. Existing core data remains available throughout the outage.
-
-PostgreSQL acceptance used a separate database/role and prod profile without seeds. It covers migrations, mapping validation and live health. The complete business story ran on dev H2, not PostgreSQL. Temporary verification processes/database/role were removed afterward; the pre-existing PostgreSQL container and application database were preserved.
-
-## What is mocked and what is real
-
-| Mocked / placeholder                                                            | Real implementation verified                                                                                |
-| ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Dev console OTP delivery; pending OTPs in memory                                | Expiry, single use, attempt limits, signed JWTs and role/organization authorization                         |
-| Keyword classification, hash embeddings, transcription stub, proposal templates | Java-to-FastAPI HTTP contracts, confidence validation, timeouts and outage fallback                         |
-| Synthetic universities, faculty, industry organizations and citizens            | Spring Data JPA persistence, Flyway migrations, workflow guards, proposal/team/milestone and pledge records |
-| Console SMS/email placeholders; pledges are promises, not payments              | Persisted events, private in-app notifications, matching rules, Haversine/cosine calculations and analytics |
-| Scenario prototype results and deployment/impact summaries                      | Required evidence guards and government authorization; no independent measurement of water safety           |
-
-## Production work
-
-- Implement and evaluate actual classification, semantic embedding, transcription and drafting providers. AI_MODE=real currently returns not-configured responses. Select models, credentials, retention policy, language support and confidence thresholds; benchmark accuracy and duplicate quality on local reports.
-- Implement production OTP delivery and shared expiring OTP storage; add abuse/rate controls. Use managed JWT secrets, rotation, TLS and account provisioning/recovery. Keep console OTPs and seed identities out of production.
-- Use managed PostgreSQL credentials, backups, restore checks and monitoring. H2 resets on restart. Run the full business acceptance scenario on a provisioned PostgreSQL staging environment, including restart, concurrency and rollback checks.
-- Replace local uploads with durable private storage, content validation, upload limits and retention. Add real SMS/email delivery with reliable dispatch and retry handling.
-- Replace full-record matching/discovery/analytics scans and per-ranking faculty embedding calls as volume grows; cache embeddings and evaluate PostGIS/pgvector behind existing interfaces. Define whether analytics should exclude merged duplicates.
-- Complete planned API gaps: own citizen challenges, transcription intake, organization/department faculty details and updates, university inbox and privileged-user provisioning. Bare pages expose API links and gaps; browser forms, secure cookie auth and CSRF-protected form flows remain absent. Phase 1 has no CSS or frontend framework.
-- Add operational alerting, audit access/retention, privacy controls, load testing and provider failure monitoring. Pledges do not transfer funds; deployment/impact entries need a real-world verification process before outcome claims.
-
-## Separate frontend configuration
-
-`CORS_ALLOWED_ORIGINS` (Spring property `cors.allowed-origins`) accepts comma-separated origins. Dev defaults to `http://localhost:5173,http://localhost:3000`; prod defaults to no allowed origins. Allowed headers are Authorization and Content-Type; API methods and unauthenticated preflight are supported. Swagger UI exposes the `bearerAuth` JWT scheme.
-
-API errors contain `timestamp`, `status`, `code`, `message` and `path`; validation errors also contain `fieldErrors`. Analytics adds `uniqueIncidents`, counting reports without a duplicate parent. Challenge detail adds `allowedTransitions`: targets from the state/role table, without evaluating evidence or organization guards; anonymous callers receive an empty list.
-
-## Frontend browser verification
-
-See [frontend live browser tests](frontend/README.md#live-browser-tests-milestone-19b)
-for service prerequisites and the five-role UI scenario. With dev core, mock AI
-and Vite already running, execute from the repository root:
+With dev backend, mock FastAPI and Vite running, and Playwright Chromium installed:
 
 ```sh
 cd frontend
 SIH_CORE_LOG=/tmp/sih-core.log npm run e2e
-# Stop only AI, leaving core and Vite running, then:
+```
+
+For the separate fallback test, stop only FastAPI and run from `frontend/`:
+
+```sh
 E2E_AI_DOWN=1 SIH_CORE_LOG=/tmp/sih-core.log npm run e2e:fallback
 ```
 
-`E2E_BASE_URL` overrides the default `http://localhost:5173`. Restart AI after the
-fallback run. Browser acceptance is pending user execution; lint/build and test
-discovery alone do not establish a live pass.
+Restart FastAPI afterward. Tests use the seeded accounts and fresh OTPs from the log; they do not start services. `E2E_BASE_URL` overrides `http://localhost:5173`. See [browser test details](frontend/README.md#live-browser-tests) for prerequisites and retained failure artifacts.
+
+## Current limitations
+
+- The frontend provides a shared responsive layout; browser accessibility and device testing remain part of deployment acceptance.
+- Real AI capabilities are opt-in and evaluated on synthetic English examples. Production OTP and external SMS/email delivery remain pending. Development defaults to mock AI and console OTP.
+- Pledges record support commitments; they do not process payments.
+- Administrators can look up organizations by type, and government users can browse projects and district incident counts. Account listing remains deferred.
+- Ranking returns all universities and faculty. Densely clustered reports can still yield many duplicate candidates. Production-scale latency has not been measured.
+
+See [frontend documentation](frontend/README.md) for role-specific flows and API constraints.

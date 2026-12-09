@@ -1,5 +1,6 @@
 package in.sih.platform.ai;
 
+import in.sih.platform.config.OperationalMetrics;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.sih.platform.challenge.Challenge;
 import org.springframework.beans.factory.annotation.Value;
@@ -14,6 +15,7 @@ public class ChallengeEnrichment {
         this.ai = ai; this.json = json; this.threshold = threshold;
     }
     public void enrich(Challenge c) {
+        long started = System.nanoTime();
         boolean review = false;
         try {
             var result = ai.classify(c.getTitle(), c.getDescription());
@@ -26,6 +28,7 @@ public class ChallengeEnrichment {
             if (result.confidence() < threshold) review = true;
             else { c.setEmbeddingText(json.writeValueAsString(result.embedding())); c.setEmbeddingModel(result.model()); }
         } catch (Exception e) { review = true; }
+        if (review) OperationalMetrics.record("ai.fallback", "intake", started);
         c.setModerationRequired(review);
         c.setModerationReason(review ? "AI unavailable, invalid or below confidence threshold; manual review required" : null);
     }

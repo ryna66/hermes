@@ -1,3 +1,7 @@
+import ClarificationPanel from './ClarificationPanel'
+import ChallengeFollowUps from './ChallengeFollowUps'
+import NextAction from './NextAction'
+import PublicationPanel from './PublicationPanel'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from './api'
@@ -9,13 +13,15 @@ function Pagination({result, change}: {result: Page<unknown>; change: (page: num
 export function MyChallenges() {
   const [page, setPage] = useState(0); const [result, setResult] = useState<Page<OwnChallenge> | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const [reload,setReload]=useState(0)
+  async function refresh() {const updated=await api.ownChallenges({page,size:20});setResult(updated)}
   useEffect(() => {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results/errors while synchronizing a new external API request.
     let active = true; setResult(null); setError(null)
     api.ownChallenges({page, size:20}).then(p => {if (active) setResult(p)}).catch(e => {if (active) setError(e)})
     return () => {active = false}
-  }, [page])
-  return <><h1>My challenges</h1><Link to="/submit">Submit a challenge</Link><ErrorDisplay error={error}/>{!result && !error && <Loading/>}{result && <>{result.content.length ? <ul>{result.content.map(c => <li key={c.id}><Link to={`/challenges/${encodeURIComponent(c.id)}`}>{c.title}</Link><p>Status: {c.status}</p>{c.status === 'REJECTED' && <p>Rejection reason: {c.rejectionReason || 'No reason provided.'}</p>}</li>)}</ul> : <p>No challenges submitted.</p>}<Pagination result={result} change={setPage}/></>}</>
+  }, [page,reload])
+  return <><h1>My challenges</h1><button onClick={()=>setReload(n=>n+1)}>Refresh my challenges</button><Link to="/submit">Submit a challenge</Link><ErrorDisplay error={error}/>{!result && !error && <Loading/>}{result && <>{result.content.length ? <ul>{result.content.map(c => <li key={c.id}><Link to={`/challenges/${encodeURIComponent(c.id)}`}>{c.title}</Link><p>Status: {c.status}</p><NextAction action={c.nextAction}/>{c.clarificationPending && <p>Reply needed: private clarification.</p>}<ClarificationPanel challengeId={c.id} changed={refresh}/><PublicationPanel id={c.id}/>{c.followUpPending && <p>Issue report awaiting government review.</p>}{(['DEPLOYED','IMPACT_EVALUATED'].includes(c.status) || c.followUpPending) && <ChallengeFollowUps challengeId={c.id} changed={refresh}/>} {c.status === 'REJECTED' && <p>Rejection reason: {c.rejectionReason || 'No reason provided.'}</p>}</li>)}</ul> : <p>No challenges submitted.</p>}<Pagination result={result} change={setPage}/></>}</>
 }
 export function Notifications() {
   const [page, setPage] = useState(0); const [result, setResult] = useState<Page<Notification> | null>(null)

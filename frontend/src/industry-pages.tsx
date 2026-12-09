@@ -1,3 +1,5 @@
+import {PledgeFulfillment} from './PledgeFulfillment'
+import {PilotInbox} from './SponsorPilots'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from './api'
@@ -23,6 +25,6 @@ function OwnPledges() {
     api.industryPledges({page,size:20}).then(r => {if(active)setResult(r)}).catch(e => {if(active)setError(e)})
     return () => {active=false}
   },[page,reload])
-  return <section><h2>Your organization's pledges</h2><button onClick={() => setReload(n => n+1)}>Refresh pledges</button><ErrorDisplay error={error}/>{!result ? !error && <Loading/> : <><p>Page {result.number+1}; {result.totalElements} pledges</p>{result.content.length ? <table><caption>Own pledges</caption><thead><tr><th scope="col">Project</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Currency</th><th scope="col">Description</th></tr></thead><tbody>{result.content.map(p => <tr key={p.id}><td><Link to={`/projects/${p.projectId}`}>{p.projectId}</Link></td><td>{p.supportType}</td><td>{p.amount ?? '—'}</td><td>{p.currency ?? '—'}</td><td>{p.description}</td></tr>)}</tbody></table> : <p>No pledges.</p>}<button disabled={page===0} onClick={() => setPage(p => p-1)}>Previous pledges</button><button disabled={result.last} onClick={() => setPage(p => p+1)}>Next pledges</button></>}</section>
+  return <section><h2>Your organization's pledges</h2><button onClick={() => setReload(n => n+1)}>Refresh pledges</button><ErrorDisplay error={error}/>{!result ? !error && <Loading/> : <><p>Page {result.number+1}; {result.totalElements} pledges</p>{result.content.length ? <table><caption>Own pledges</caption><thead><tr><th scope="col">Project</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Currency</th><th scope="col">Description</th><th scope="col">Delivery and receipt</th></tr></thead><tbody>{result.content.map(p => <tr key={p.id}><td><Link to={`/projects/${p.projectId}`}>{p.projectId}</Link></td><td>{p.supportType}</td><td>{p.amount ?? '—'}</td><td>{p.currency ?? '—'}</td><td>{p.description}</td><td>{p.fulfillment && <PledgeFulfillment summary={p.fulfillment} role="INDUSTRY" changed={()=>setReload(n=>n+1)}/>}</td></tr>)}</tbody></table> : <p>No pledges.</p>}<button disabled={page===0} onClick={() => setPage(p => p-1)}>Previous pledges</button><button disabled={result.last} onClick={() => setPage(p => p+1)}>Next pledges</button></>}</section>
 }
-export function IndustryDashboard() {return <><h1>Industry dashboard</h1><Discovery/><OwnPledges/></>}
+export function IndustryDashboard() {return <><h1>Industry dashboard</h1><PilotInbox role="INDUSTRY"/><Discovery/><OwnPledges/></>}

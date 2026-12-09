@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Link, Outlet, Route, Routes, useParams } from 'react-router-dom'
+import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useParams } from 'react-router-dom'
 import { AuthProvider } from './auth'
 import { useAuth } from './auth-context'
 import { api } from './api'
@@ -37,7 +37,27 @@ function NotificationsBadge() {
 }
 function Layout() {
   const {user, logout} = useAuth()
-  return <><header><p>Societal Innovation Platform</p><nav aria-label="Main"><ul>{pages.filter(p => !p.path.includes(':') && (!p.roles || (user && p.roles.includes(user.role)))).map(p => <li key={p.path}><Link to={p.path}>{p.title}</Link></li>)}</ul></nav>{user ? <><p>{user.name} ({user.role})</p><button onClick={logout}>Log out</button><NotificationsBadge key={user.id}/></> : <Link to="/login">Login / Register</Link>}</header><main><Outlet/></main></>
+  const navPages = pages.filter(p => !p.path.includes(':') && (!p.roles || (user && p.roles.includes(user.role))))
+  return <>
+    <header className="site-header">
+      <div className="site-masthead">
+        <p className="site-title">Societal Innovation Platform</p>
+        <div className="site-account">
+          {user ? <>
+            <span>{user.name} ({user.role})</span>
+            <button onClick={logout}>Log out</button>
+            <NotificationsBadge key={user.id}/>
+          </> : <Link to="/login">Login / Register</Link>}
+        </div>
+      </div>
+      <nav className="site-nav" aria-label="Main">
+        <ul>{navPages.map(p => <li key={p.path}>
+          <NavLink to={p.path} end>{p.path === '/' ? 'Home' : p.title}</NavLink>
+        </li>)}</ul>
+      </nav>
+    </header>
+    <main className="site-content"><Outlet/></main>
+  </>
 }
 function Placeholder({title}: {title: string}) { const params = useParams(); return <><h1>{title}</h1><p>This page will be implemented in a later milestone.</p>{Object.entries(params).map(([key,value]) => <p key={key}>{key}: {value}</p>)}</> }
 function PageContent({path, title}: {path: string; title: string}) {
