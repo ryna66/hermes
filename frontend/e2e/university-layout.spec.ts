@@ -22,7 +22,12 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
     const project=()=>({id:'project',challengeId:'report',universityId:'university',title,proposalText:proposal,impactSummary:evaluated?'Final government assessment':null,status:evaluated?'IMPACT_EVALUATED':'INDUSTRY_CONNECTED',team,milestones})
     if(path==='/api/users/me')return send({id:`synthetic-${reader}`,name:'Synthetic university lead',role:reader,organizationId:reader==='UNIVERSITY'?'university':null})
     if(path==='/api/notifications')return send(pageOf([]))
-    if(path==='/api/university/inbox')return send(pageOf(url.searchParams.get('assignmentResponse')==='ACCEPTED' ? [{...assignment,assignmentResponse:'ACCEPTED'}] : [...(accepted?[]:[assignment]),{...assignment,id:'expired',title:'Expired inspection assignment',overdue:true,responseDeadline:'2026-12-01T00:00:00Z'}]))
+    if(path==='/api/university/inbox'){
+      const filter=url.searchParams.get('assignmentResponse')
+      const rows=[{...assignment,assignmentResponse:accepted?'ACCEPTED':'PENDING'},{...assignment,id:'expired',title:'Expired inspection assignment',overdue:true,responseDeadline:'2026-12-01T00:00:00Z'}]
+      return send(pageOf(rows.filter(row=>!filter || row.assignmentResponse===filter)))
+    }
+    if(path==='/api/organizations/university/departments')return send({Engineering:[{id:'faculty',name:'Dr Water',expertiseTags:['water'],bio:''}]})
     if(path==='/api/challenges/report/assignment-response'){accepted=true;return send({})}
     if(path==='/api/sponsor-pilots')return send(pageOf([{challengeId:'pilot',title:'Community water sensor pilot',status:'CATEGORIZED',stage:partial?'PARTIAL':'APPROVED',universityId:'university',sponsorId:'industry',facultyId:'faculty',approach:'Survey two water supply sites.',estimate:'50000.00',offer:'40000.00',estimateMinutes:30,proposalMinutes:null,projectId:null,pledgeId:null,decisions:partial?[]:[{action:'ACCEPT_PARTIAL',actorId:'university',decidedAt:'2026-12-10T00:00:00Z',reason:'Two sites'}]}]))
     if(path==='/api/sponsor-pilots/pilot'){expect(route.request().postDataJSON()).toEqual({action:'ACCEPT_PARTIAL',text:'Two sites'});partial=false;return send({})}
@@ -53,7 +58,6 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
   await expect(page.getByText('Revised scope: Two sites',{exact:true})).toBeVisible()
   await expect(page.locator('.pilot-inbox [tabindex="-1"]').filter({hasText:'Your pilot decision was saved.'})).toBeFocused()
   await assignments.first().getByRole('button',{name:'Accept assignment'}).click()
-  await page.getByRole('combobox',{name:'Assignment response',exact:true}).selectOption('ACCEPTED')
   await page.getByRole('button',{name:'Generate draft',exact:true}).click()
   await expect(page.getByRole('textbox',{name:'Proposal text',exact:true})).toBeFocused()
   await expect(page.getByText(/A template fallback was used/)).toBeVisible()
@@ -72,7 +76,7 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
   await expect(page.locator('.editor-feedback').filter({hasText:'Your proposal was saved.'})).toBeFocused()
   expect(edits).toEqual([{proposalText:'Reviewed university proposal'}])
   await page.getByRole('button',{name:'Add team member'}).click()
-  await page.getByLabel('Faculty profile ID',{exact:true}).fill('faculty')
+  await page.getByRole('combobox',{name:'Faculty member',exact:true}).selectOption({label:'Dr Water'})
   await page.getByRole('combobox',{name:'Team role',exact:true}).selectOption('LEAD')
   await page.getByRole('button',{name:'Save team',exact:true}).click()
   await expect(page.locator('.editor-feedback').filter({hasText:'Your team was saved.'})).toBeFocused()

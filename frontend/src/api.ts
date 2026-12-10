@@ -21,7 +21,7 @@ async function fetchResponse(path: string, method = 'GET', body?: unknown) {
   const multipart = body instanceof FormData
   if (body !== undefined && !multipart) headers.set('Content-Type', 'application/json')
   const response = await fetch(`${API_URL}/api${path}`, { method, headers, body: body === undefined ? undefined : multipart ? body : JSON.stringify(body) })
-  if (response.status === 401) clearSession()
+  if (response.status === 401 && token && tokenForRequest() === token) clearSession()
   if (!response.ok) throw new ApiError(response.status, await response.json().catch(() => undefined))
   return response
 }
@@ -58,6 +58,7 @@ export const api = {
   challenges: (params: Paging & { district?: string; category?: T.Category; uncategorized?: boolean; status?: T.Status } = {}) => request<T.Page<T.Challenge>>('/challenges' + query(params)),
   challenge: (uuid: string) => request<T.Detail>(`/challenges/${id(uuid)}`),
   audio: async (uuid: string) => (await fetchResponse(`/challenges/${id(uuid)}/audio`)).blob(),
+  photo: async (uuid: string) => (await fetchResponse(`/challenges/${id(uuid)}/photo`)).blob(),
   publishTranscript: (uuid: string, text: string, previous: string | null) =>
     request<T.Challenge>(`/challenges/${id(uuid)}/transcript`, 'PUT', {text, previous}),
   submitChallenge: (input: T.ChallengeInput, photo?: File, audio?: File) => {

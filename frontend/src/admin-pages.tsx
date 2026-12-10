@@ -1,3 +1,4 @@
+import DuplicateReview from './DuplicateReview'
 import {OrganizationPicker} from './OrganizationPicker'
 import {PilotInbox,PilotInvitation} from './SponsorPilots'
 import ClarificationPanel from './ClarificationPanel'
@@ -8,7 +9,7 @@ import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api, EMAIL_AUTH_ENABLED } from './api'
 import { PartnerApplications } from './PartnerApplications'
-import { categories, categoryLabels, statusLabels } from './challenge-options'
+import { categories, categoryLabels, statusLabels, uuidPattern } from './challenge-options'
 import { ErrorDisplay, Loading } from './components'
 import type { Category, Match, Page, Review } from './types'
 
@@ -22,33 +23,27 @@ const queueDescriptions: Record<Queue, string> = {
   publication:'Review private correction and withdrawal requests and record a reason for each decision.',
 }
 type Perform = (action: () => Promise<unknown>, message: string) => Promise<void>
-const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 
 function ReviewActions({review, perform: run, refresh, publicationQueue}: {review: Review; perform: Perform; refresh: (message?: string) => void; publicationQueue: boolean}) {
   const c = review.challenge
   const [category, setCategory] = useState<Category | ''>(c.category ?? review.suggestedCategory ?? '')
   const [reason, setReason] = useState('')
-  const [originalId, setOriginalId] = useState('')
-  const [duplicates, setDuplicates] = useState<Awaited<ReturnType<typeof api.duplicates>> | null>(null)
   const [matches, setMatches] = useState<Match[] | null>(null)
   const [universityId, setUniversityId] = useState('')
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(false)
   const feedback = useRef<HTMLDivElement>(null)
   useEffect(() => {if (error) feedback.current?.focus()}, [error])
-  const original = duplicates?.find(d => d.id === originalId.trim())
-  const mergeTarget = original?.title ?? originalId.trim()
   const university = matches?.find(m => m.id === universityId.trim())
   const unallocated = ['SUBMITTED', 'VALIDATED', 'CATEGORIZED'].includes(c.status) && (!review.pilotStage || review.pilotStage==='RELEASED')
   const perform: Perform = async (action, message) => {
     setError(null)
     try {await run(action, message)} catch (err) {setError(err)}
   }
-  async function load(kind: 'duplicates' | 'matches') {
+  async function loadMatches() {
     setLoading(true); setError(null)
     try {
-      if (kind === 'duplicates') setDuplicates(await api.duplicates(c.id))
-      else setMatches(await api.universityMatches(c.id))
+      setMatches(await api.universityMatches(c.id))
     } catch (err) {setError(err)} finally {setLoading(false)}
   }
   function reject(e: FormEvent<HTMLFormElement>) {
@@ -72,7 +67,7 @@ function ReviewActions({review, perform: run, refresh, publicationQueue}: {revie
       <section aria-label="Classification"><h3>Classification</h3>
         <dl className="report-meta"><div><dt>Current category</dt><dd>{c.category ? categoryLabels[c.category] : 'Uncategorized'}</dd></div>
           <div><dt>AI suggestion</dt><dd>{review.suggestedCategory ? categoryLabels[review.suggestedCategory] : 'None'}</dd></div>
-          <div><dt>Confidence</dt><dd>{review.confidence ?? 'Unavailable'}</dd></div></dl>
+          <div><dt>Category confidence (0 to 1)</dt><dd>{review.confidence ?? 'Unavailable'}</dd></div></dl>
       {unallocated && <>
         <form onSubmit={e => {e.preventDefault(); if (category) void perform(() => api.classify(c.id, category), `${c.title}: category confirmed.`)}}>
           <label>Category <select required value={category} onChange={e => setCategory(e.target.value as Category | '')}><option value="">Choose a category</option>{categories.map(cat => <option key={cat} value={cat}>{categoryLabels[cat]}</option>)}</select></label>
@@ -83,22 +78,11 @@ function ReviewActions({review, perform: run, refresh, publicationQueue}: {revie
       </>}
       </section>
       {review.clarificationPending && <p>Awaiting citizen clarification.</p>}<ClarificationPanel challengeId={c.id} changed={() => refresh('Your clarification was saved.')}/>
-      {unallocated && <section aria-label="Duplicate review"><h3>Duplicate review</h3>
-        <dl><dt>Report to merge</dt><dd>{c.title}</dd><dt>Report ID</dt><dd>{c.id}</dd><dt>Duplicate flagged</dt><dd>{review.duplicateCandidate ? 'Yes' : 'No'}</dd></dl>
-        <button type="button" onClick={() => void load('duplicates')}>View duplicate candidates</button>
-        {duplicates && <section><h4>Duplicate candidates</h4>{duplicates.length ? <ul className="review-choices">{duplicates.map(d => <li key={d.id}><Link to={`/challenges/${encodeURIComponent(d.id)}`}>{d.title}</Link>
-          <dl className="report-meta"><div><dt>Similarity</dt><dd>{d.similarity}</dd></div><div><dt>Distance</dt><dd>{d.distanceKm} km</dd></div></dl>
-          <button type="button" aria-pressed={originalId.trim() === d.id} onClick={() => setOriginalId(d.id)}>Use {d.title} as original</button></li>)}</ul> : <p>No duplicate candidates. You can enter a known original report ID below.</p>}</section>}
-        <form onSubmit={e => {e.preventDefault(); if (originalId.trim()) void perform(() => api.merge(c.id, originalId.trim()), `${c.title}: merged into ${originalId.trim()}.`)}}>
-          <label>Original report to keep <input required pattern={uuidPattern} value={originalId} onChange={e => setOriginalId(e.target.value)}/></label>
-          {originalId.trim() && <p>Keep original report: <Link to={`/challenges/${encodeURIComponent(originalId.trim())}`}>{mergeTarget}</Link></p>}
-          <p>The report to merge will link to this original, and its affected-person count will be added once.</p>
-          <button className="primary-action" disabled={!originalId.trim()}>Merge into {mergeTarget || 'selected original'}</button>
-        </form>
-      </section>}
+      {unallocated && <DuplicateReview report={c} flagged={review.duplicateCandidate}
+        onMerge={originalId => perform(() => api.merge(c.id, originalId), `${c.title}: merged into ${originalId}.`)}/>}
       {c.status === 'CATEGORIZED' && review.pilotStage && review.pilotStage !== 'RELEASED' && <p>Open sponsor pilots to review this allocation.</p>}
       {c.status === 'CATEGORIZED' && (!review.pilotStage || review.pilotStage==='RELEASED') && <section><h3>University allocation</h3>{!review.pilotStage && <PilotInvitation id={c.id} perform={perform}/>}
-        <button type="button" onClick={() => void load('matches')}>View ranked universities</button>
+        <button type="button" onClick={() => void loadMatches()}>View ranked universities</button>
         {matches && <>{matches.length ? <ol className="review-choices">{matches.map(m => <li key={m.id}><h4>{m.name}</h4><p>Ranking score: {m.score}</p><ul>{m.reasons.map((r, i) => <li key={i}>{r}</li>)}</ul><button type="button" aria-pressed={universityId.trim() === m.id} onClick={() => setUniversityId(m.id)}>Select {m.name}</button></li>)}</ol> : <p>No ranked universities available. Enter a university ID to assign manually.</p>}</>}
         <form onSubmit={e => {e.preventDefault(); if (universityId.trim()) void perform(() => api.assign(c.id, universityId.trim()), `${c.title}: university assigned.`)}}>
           <p>Choose any ranked university or enter another university's organization UUID.</p>

@@ -57,7 +57,7 @@ export function uniqueTitle(label = 'Contaminated borewell water in Gumla') {
   return `${label} ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
 
-export async function submitReport(page: Page, title: string, latitude = '23.044', audio?: Buffer) {
+export async function submitReport(page: Page, title: string, latitude = '23.044', audio?: Buffer, photo?: Buffer) {
   await page.goto('/submit')
   await page.getByLabel('Title', { exact: true }).fill(title)
   await page.getByLabel('Description', { exact: true }).fill('Unsafe borewell drinking water in Gumla poses a public health risk. Villagers need water testing and filtration.')
@@ -67,6 +67,7 @@ export async function submitReport(page: Page, title: string, latitude = '23.044
   // permission or external tile-server dependency is needed.
   await page.getByLabel('Latitude', { exact: true }).fill(latitude)
   await page.getByLabel('Longitude', { exact: true }).fill('84.542')
+  if (photo) await page.getByLabel('Photo (optional)').setInputFiles({name:'report.png', mimeType:'image/png', buffer:photo})
   if (audio) {
     await page.getByLabel('Upload audio').setInputFiles({name:'note.wav', mimeType:'audio/wav', buffer:audio})
     await expect(page.getByLabel('Allow visitors to play this recording after validation')).not.toBeChecked()

@@ -49,6 +49,16 @@ describe('API', () => {
     saveSession(token()); vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', {status:401})))
     await expect(api.me()).rejects.toMatchObject({status:401}); expect(loadSession()).toBeNull()
   })
+  it('keeps the new login when a request from the previous session returns 401', async () => {
+    saveSession(token())
+    let respond!: (response: Response) => void
+    vi.stubGlobal('fetch', () => new Promise<Response>(resolve => { respond = resolve }))
+    const oldRequest = api.me()
+    saveSession({...token(), accessToken:'replacement-token'})
+    respond(new Response('{}', {status:401}))
+    await expect(oldRequest).rejects.toMatchObject({status:401})
+    expect(loadSession()?.accessToken).toBe('replacement-token')
+  })
   it('preserves the session on 403 and sends multipart without overriding its boundary', async () => {
     saveSession(token()); const fetcher = vi.fn().mockResolvedValue(new Response('{}',{status:403})); vi.stubGlobal('fetch',fetcher)
     await expect(api.submitChallenge({title:'A',description:'B',latitude:1,longitude:2,district:'D'},new File(['image'],'a.png'))).rejects.toMatchObject({status:403})

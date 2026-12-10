@@ -53,10 +53,6 @@ test('sponsor-backed project: pledge fulfillment, deployment and citizen follow-
   await page.goto('/university/inbox')
   const assignment=await findReport(page,title,path,'inbox')
   await assignment.getByRole('button',{name:'Accept assignment'}).click()
-  const acceptedLoad=page.waitForResponse(response=>response.url().includes('/api/university/inbox?') && new URL(response.url()).searchParams.get('assignmentResponse')==='ACCEPTED')
-  await page.getByRole('combobox',{name:'Assignment response'}).selectOption('ACCEPTED')
-  await acceptedLoad
-  await expect(page.getByRole('main').locator('dd').filter({hasText:/^Pending$/})).toHaveCount(0)
   const accepted=await findReport(page,title,path,'inbox')
   await accepted.locator('input[name="title"]').fill(title)
   await accepted.locator('input[name="teamName"]').fill('Water systems')

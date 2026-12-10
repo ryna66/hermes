@@ -7,7 +7,7 @@ import type { Challenge, Page } from './types'
 import { categories, statuses, categoryLabels, statusLabels } from './challenge-options'
 import { explorerFilters } from './explorer-filters'
 export function ChallengeList({items}: {items: Challenge[]}) {
-  return items.length ? <ul className="report-list">{items.map(c => <li key={c.id}>
+  return items.length ? <ul className="report-list public-report-list">{items.map(c => <li key={c.id}>
     <h3><Link to={`/challenges/${encodeURIComponent(c.id)}`}>{c.title}</Link></h3>
     <dl className="report-meta">
       <div><dt>District</dt><dd>{c.district}</dd></div>
@@ -23,12 +23,21 @@ export function Landing() {
   useEffect(() => { let active = true; setError(null); api.challenges({page:0,size:5}).then(p => {if(active)setItems(p.content)}).catch(e => {if(active)setError(e)}); return () => {active=false} }, [retry])
   return <>
     <section className="home-intro">
-      <h1>Report a local problem</h1>
-      <p>Tell us about a problem in your community. Follow its progress as universities, industry and government work on a solution.</p>
-      <div className="home-actions">
-        <Link className="home-primary" to="/submit">Report a problem</Link>
-        <Link to="/explore">Browse reports</Link>
+      <div>
+        <h1>Report a local problem</h1>
+        <p>Describe an issue in your community, choose its location, and add a photo or recording if helpful.</p>
+        <div className="home-actions">
+          <Link className="home-primary" to="/submit">Report a problem</Link>
+          <Link to="/explore">Browse reports</Link>
+        </div>
       </div>
+      <aside className="home-guide" aria-labelledby="after-submitting">
+        <h2 id="after-submitting">After you submit</h2>
+        <ul>
+          <li>A moderator reviews the report before it can appear publicly.</li>
+          <li>Follow progress and reply to private questions in My challenges.</li>
+        </ul>
+      </aside>
     </section>
     <section className="home-reports">
       <h2>Recent public reports</h2>
