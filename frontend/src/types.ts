@@ -3,7 +3,7 @@ export type Category = 'WATER_SANITATION' | 'HEALTH' | 'EDUCATION' | 'AGRICULTUR
 export type Status = 'SUBMITTED' | 'VALIDATED' | 'CATEGORIZED' | 'ASSIGNED' | 'PROPOSAL_CREATED' | 'INDUSTRY_CONNECTED' | 'PROTOTYPE' | 'PILOT' | 'DEPLOYED' | 'IMPACT_EVALUATED' | 'REJECTED'
 export type AssignmentResponse = 'PENDING' | 'ACCEPTED' | 'DECLINED'
 export interface NextAction { responsibleRole: Role | null; instruction: string; deadline: string | null }
-export interface Account { id: string; name: string; role: Role; organizationId?: string | null }
+export interface Account { id: string; name: string; role: Role; organizationId?: string | null; emailEnrollmentAvailable?: boolean }
 export interface Token { accessToken: string; tokenType: string; expiresAt: string }
 export interface Page<T> { content: T[]; totalElements: number; totalPages: number; number: number; size: number; last: boolean }
 export interface ChallengeInput { title: string; description: string; latitude: number; longitude: number; district: string; category?: Category | null; affectedPeople?: number | null; publishAudio?: boolean }
@@ -29,7 +29,7 @@ export interface Proposal { proposalMinutes?: number; title: string; proposalTex
 export interface TeamInput { name: string; members: { facultyProfileId: string; role: 'LEAD' | 'MEMBER' }[] }
 export interface Progress { title: string; description: string; dueDate: string; status: 'PENDING' | 'COMPLETED'; outcome?: string | null }
 export interface ProgressView extends Progress { id: string; completedAt: string | null }
-export interface Support { submissionKey: string; quantity?:string; unit?:string; supportType: 'FUNDING' | 'IN_KIND' | 'MENTORSHIP' | 'EQUIPMENT' | 'PILOT_SITE'; amount?: number | null; currency?: string | null; description: string }
+export interface Support { submissionKey: string; quantity?:string; unit?:string; supportType: 'FUNDING' | 'IN_KIND' | 'MENTORSHIP' | 'EQUIPMENT' | 'PILOT_SITE'; amount?: number | string | null; currency?: string | null; description: string }
 export interface SupportView extends Omit<Support,'submissionKey'> { fulfillment?:Fulfillment; id: string; projectId: string; industryOrganizationId: string }
 export interface Project { id: string; challengeId: string; universityId: string; title: string; proposalText: string | null; impactSummary: string | null; status: Status; team: { id: string; name: string; members: { id: string; facultyProfileId: string; name: string; role: 'LEAD' | 'MEMBER' }[] } | null; milestones: ProgressView[] }
 export interface Match { id: string; name: string; score: number; reasons: string[]; faculty: { id: string; name: string; score: number; reasons: string[] }[] }
@@ -44,3 +44,13 @@ export interface SponsorPilot {
 
 export interface Fulfillment {id:string;projectId:string;supportType:string;description:string;unit:string|null;promised:string|null;delivered:string;received:string;remaining?:string|null;awaitingReceipt?:string}
 export interface PledgeEntry {id:string;deliveryId:string|null;actorId:string;createdAt:string;value:string;received:string;remaining?:string|null}
+export type EmailCode = {challengeId: string; expiresAt: string; resendAfter: string}
+export type ApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+export type PartnerInput = {
+  name: string; role: 'UNIVERSITY' | 'INDUSTRY'; organizationName: string; jobTitle: string; email: string; referenceCode: string
+}
+export type PartnerStatus = {status: ApplicationStatus; submittedAt: string; decidedAt: string | null; applicantMessage: string | null}
+export type PartnerReview = Omit<PartnerInput, 'referenceCode'> & PartnerStatus & {
+  id: string; verificationNote: string | null; organizationId: string | null; accountId: string | null
+}
+export type PartnerDecision = {decision: 'APPROVED' | 'REJECTED'; organizationId?: string; verificationNote?: string; applicantMessage?: string}

@@ -30,7 +30,7 @@ export default function TranscriptEditor({id, published, publicReport, onPublish
       onPublish(saved)
       setPrevious(saved.publishedTranscript ?? null)
       setText(saved.publishedTranscript ?? '')
-      setMessage(saved.publicReport === false ? 'Transcript saved for publication after validation.' : 'Transcript published.')
+      setMessage(saved.publicReport === false ? 'Transcript saved for publication after validation.' : 'Your transcript was published.')
     } catch (e) { setError(e) } finally { setBusy(false) }
   }
 

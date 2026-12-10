@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from './api'
 import { ErrorDisplay, Loading } from './components'
+import { statusLabels } from './challenge-options'
 import type { Notification, OwnChallenge, Page } from './types'
 function Pagination({result, change}: {result: Page<unknown>; change: (page: number) => void}) {
   return <nav aria-label="Pagination"><p>Page {result.number + 1} of {Math.max(1, result.totalPages)}</p><button disabled={result.number === 0} onClick={() => change(result.number - 1)}>Previous</button><button disabled={result.last} onClick={() => change(result.number + 1)}>Next</button></nav>
@@ -21,7 +22,16 @@ export function MyChallenges() {
     api.ownChallenges({page, size:20}).then(p => {if (active) setResult(p)}).catch(e => {if (active) setError(e)})
     return () => {active = false}
   }, [page,reload])
-  return <><h1>My challenges</h1><button onClick={()=>setReload(n=>n+1)}>Refresh my challenges</button><Link to="/submit">Submit a challenge</Link><ErrorDisplay error={error}/>{!result && !error && <Loading/>}{result && <>{result.content.length ? <ul>{result.content.map(c => <li key={c.id}><Link to={`/challenges/${encodeURIComponent(c.id)}`}>{c.title}</Link><p>Status: {c.status}</p><NextAction action={c.nextAction}/>{c.clarificationPending && <p>Reply needed: private clarification.</p>}<ClarificationPanel challengeId={c.id} changed={refresh}/><PublicationPanel id={c.id}/>{c.followUpPending && <p>Issue report awaiting government review.</p>}{(['DEPLOYED','IMPACT_EVALUATED'].includes(c.status) || c.followUpPending) && <ChallengeFollowUps challengeId={c.id} changed={refresh}/>} {c.status === 'REJECTED' && <p>Rejection reason: {c.rejectionReason || 'No reason provided.'}</p>}</li>)}</ul> : <p>No challenges submitted.</p>}<Pagination result={result} change={setPage}/></>}</>
+  return <div className="citizen-content"><h1>My challenges</h1><p>Check your report's progress and respond to private requests for details.</p>
+    <div className="report-tools"><Link to="/submit">Report a problem</Link><button onClick={()=>setReload(n=>n+1)}>{error ? 'Retry loading my challenges' : 'Refresh my challenges'}</button></div>
+    <ErrorDisplay error={error}/>{!result && !error && <Loading/>}{result && <>{result.content.length ? <ul className="report-list">{result.content.map(c => <li key={c.id}>
+      <h2><Link to={`/challenges/${encodeURIComponent(c.id)}`}>{c.title}</Link></h2><p>Status: {statusLabels[c.status]}</p>
+      {c.status === 'REJECTED' && <p>Rejection reason: {c.rejectionReason || 'No reason provided.'}</p>}
+      <NextAction action={c.nextAction}/>{c.clarificationPending && <p><strong>Reply needed: private clarification.</strong></p>}
+      <ClarificationPanel challengeId={c.id} changed={refresh} replyPending={c.clarificationPending}/>
+      {c.followUpPending && <p>Issue report awaiting government review.</p>}{(['DEPLOYED','IMPACT_EVALUATED'].includes(c.status) || c.followUpPending) && <ChallengeFollowUps challengeId={c.id} changed={refresh}/>}
+      <PublicationPanel id={c.id}/>
+    </li>)}</ul> : <p>No challenges submitted.</p>}<Pagination result={result} change={setPage}/></>}</div>
 }
 export function Notifications() {
   const [page, setPage] = useState(0); const [result, setResult] = useState<Page<Notification> | null>(null)

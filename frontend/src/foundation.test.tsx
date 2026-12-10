@@ -1,7 +1,7 @@
 import { pages } from './page-routes'
 import Login from './Login'
 import { AppRoutes } from './App'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 import { api, request } from './api'
@@ -114,5 +114,46 @@ describe('19a actual protected page guards',()=>{
     vi.spyOn(api,'notifications').mockResolvedValue({content:[],number:0,size:100,totalPages:0,totalElements:0,last:true})
     render(<AuthContext.Provider value={{user:{id:'1',name:'Reader',role},loading:false,login:async()=>{},logout:clearSession}}><MemoryRouter initialEntries={[page.path.replace(':id','test-id')]}><AppRoutes/></MemoryRouter></AuthContext.Provider>)
     await screen.findByRole('heading',{name:'Not allowed'})
+  })
+})
+
+describe('shared masthead',()=>{
+  const notificationPage = (last=true) => ({content:[{id:'n1',challengeId:null,message:'Updated report',createdAt:'2026-12-10T00:00:00Z',readAt:null}],number:0,size:100,totalPages:last ? 1 : 2,totalElements:1,last})
+  function layout(role:Role | null) {
+    render(<AuthContext.Provider value={{user:role ? {id:'1',name:'Reader',role} : null,loading:false,login:async()=>{},logout:clearSession}}><MemoryRouter initialEntries={['/not-allowed']}><AppRoutes/></MemoryRouter></AuthContext.Provider>)
+  }
+  it.each(roles)('combines the notification count and destination for %s and keeps navigation scoped',async role=>{
+    vi.spyOn(api,'notifications').mockResolvedValue(notificationPage())
+    layout(role)
+    const link=await screen.findByRole('link',{name:'Notifications (1 unread)'})
+    expect(link.getAttribute('href')).toBe('/notifications')
+    expect(screen.getAllByRole('link',{name:/Notifications/})).toHaveLength(1)
+    expect(screen.getByRole('link',{name:'Societal Innovation Platform'}).getAttribute('href')).toBe('/')
+    const nav=screen.getByRole('navigation',{name:'Main'})
+    for (const page of pages.filter(p=>p.roles && !p.path.includes(':') && p.path!=='/notifications')) {
+      expect(within(nav).queryByRole('link',{name:page.title}) !== null).toBe(page.roles!.includes(role))
+    }
+  })
+  it('keeps public navigation anonymous and provides a skip destination',()=>{
+    const get=vi.spyOn(api,'notifications');layout(null)
+    expect(screen.queryByRole('link',{name:/Notifications/})).toBeNull()
+    expect(get).not.toHaveBeenCalled()
+    expect(screen.getByRole('link',{name:'Skip to main content'}).getAttribute('href')).toBe('#main-content')
+    expect(screen.getByRole('main').id).toBe('main-content')
+  })
+  it('retains polling, all-page unread counts and error recovery at the same destination',async()=>{
+    vi.useFakeTimers()
+    const get=vi.spyOn(api,'notifications').mockResolvedValueOnce(notificationPage(false)).mockResolvedValueOnce(notificationPage())
+    layout('CITIZEN');await act(async()=>{})
+    expect(screen.getByRole('link',{name:'Notifications (2 unread)'})).toBeTruthy()
+    expect(get).toHaveBeenNthCalledWith(2,{page:1,size:100})
+    get.mockRejectedValueOnce(new Error('Updates unavailable'))
+    await act(async()=>{vi.advanceTimersByTime(60000)})
+    expect(screen.getByRole('alert').textContent).toContain('Updates unavailable')
+    expect(screen.getByRole('link',{name:'Notifications (count unavailable)'})).toBeTruthy()
+    get.mockResolvedValue(notificationPage())
+    await act(async()=>{window.dispatchEvent(new Event('notifications-changed'))})
+    expect(screen.getByRole('link',{name:'Notifications (1 unread)'})).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

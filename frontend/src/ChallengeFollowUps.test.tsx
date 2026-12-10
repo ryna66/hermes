@@ -19,6 +19,14 @@ function write(label: string,text: string){fireEvent.change(screen.getByLabelTex
 function submit(label='What persists or recurred?'){fireEvent.submit(screen.getByLabelText(label).closest('form')!)}
 
 describe('private issue follow-up',()=>{
+  it('opens the latest page to put the pending government concern within reach',async()=>{
+    const get=vi.spyOn(api,'followUps').mockResolvedValueOnce({...history([{...entry,reviewedAt:'2026-12-01T00:00:00Z'}],false,0,false),history:{...history([],false).history,last:false,totalPages:3}})
+      .mockResolvedValue(history([{...entry,canReview:true}],false,2))
+    render(<ChallengeFollowUps challengeId="c1"/>)
+    fireEvent.click(screen.getByRole('button',{name:'Open issue follow-up'}))
+    await screen.findByLabelText('Government review note');expect(get.mock.calls).toEqual([['c1',0],['c1',2]])
+    expect(screen.getByText(/Follow-up history page 3/)).toBeTruthy()
+  })
   it('submits trimmed text with a UUID and refreshes history and parent',async()=>{
     const {get,changed}=await show();const post=vi.spyOn(api,'reportIssue').mockResolvedValue(entry)
     get.mockResolvedValue(history([entry],false));write('What persists or recurred?','  The leak recurred  ');submit()

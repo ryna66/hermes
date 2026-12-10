@@ -31,7 +31,7 @@ describe('citizen submission', () => {
     fireEvent.change(await screen.findByLabelText('What persists or recurred?'),{target:{value:'Water stopped again'}})
     fireEvent.click(screen.getByRole('button',{name:'Send issue report'}))
     await screen.findByText('Issue report awaiting government review.');expect(post).toHaveBeenCalledWith('c1','Water stopped again',expect.any(String))
-    expect(screen.getByText('Status: DEPLOYED')).toBeTruthy()
+    expect(screen.getByText('Status: Deployed')).toBeTruthy()
   })
   it('mirrors backend required fields, lengths, coordinates, integer and media rules', () => {
     expect(validateChallenge(valid)).toEqual([])
@@ -39,8 +39,8 @@ describe('citizen submission', () => {
     expect(validateChallenge({...valid,title:'x'.repeat(256),district:'x'.repeat(256),latitude:'91',longitude:'-181',affectedPeople:'1.5',category:'invalid'}, new File(['x'],'x',{type:'text/plain'}),new File(['x'],'x',{type:'text/plain'}))).toHaveLength(8)
     expect(validateChallenge({...valid,latitude:'-90',longitude:'180',affectedPeople:'2147483647'})).toEqual([])
     expect(validateChallenge({...valid,title:'x'.repeat(255),description:'d'.repeat(9744)})).toEqual([])
-    expect(validateChallenge({...valid,title:'x'.repeat(255),description:'d'.repeat(9745)})).toContain('Title and description together must be at most 10000 characters.')
-    expect(validateChallenge({...valid,description:'d'.repeat(10001)})).toContain('description must be at most 10000 characters.')
+    expect(validateChallenge({...valid,title:'x'.repeat(255),description:'d'.repeat(9745)})).toContainEqual({field:'description',message:'Title and description together must be at most 10000 characters.'})
+    expect(validateChallenge({...valid,description:'d'.repeat(10001)})).toContainEqual({field:'description',message:'description must be at most 10000 characters.'})
     expect(validateChallenge(valid, new File([new Uint8Array(1048577)],'p.png',{type:'image/png'}))).toHaveLength(1)
     expect(validateChallenge(valid,new File(['x'],'vector.svg',{type:'image/svg+xml'}))).toHaveLength(1)
     expect(validateChallenge(valid,undefined,new File([],'empty.wav',{type:'audio/wav'}))).toHaveLength(1)
@@ -49,6 +49,10 @@ describe('citizen submission', () => {
   it('shows validation and prevents an invalid request', () => {
     const submit = vi.spyOn(api,'submitChallenge'); showSubmit(); fireEvent.click(screen.getByRole('button',{name:'Submit challenge'}))
     expect(screen.getByRole('alert').textContent).toContain('title is required.'); expect(submit).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').parentElement).toBe(document.activeElement)
+    fireEvent.click(screen.getByRole('link',{name:'description is required.'}))
+    expect(screen.getByLabelText('Description')).toBe(document.activeElement)
+    expect(screen.getByLabelText('Description').getAttribute('aria-invalid')).toBe('true')
   })
   it('submits fields and optional files and shows aiStatus with a detail link', async () => {
     const submit = vi.spyOn(api,'submitChallenge').mockResolvedValue({id:'c1',aiStatus:'MANUAL_REVIEW'} as Challenge)
@@ -56,9 +60,41 @@ describe('citizen submission', () => {
     const photo = new File(['photo'],'photo.png',{type:'image/png'}), audio = new File(['audio'],'note.wav',{type:'audio/wav'})
     fireEvent.change(screen.getByLabelText('Photo (optional)'),{target:{files:[photo]}}); fireEvent.change(screen.getByLabelText('Upload audio'),{target:{files:[audio]}})
     fireEvent.click(screen.getByRole('button',{name:'Submit challenge'}))
-    expect(await screen.findByRole('status')).toHaveProperty('textContent','AI suggestion status: MANUAL_REVIEW')
+    expect(await screen.findByRole('status')).toHaveProperty('textContent','Your report is saved and awaiting manual review by a moderator.')
+    expect(screen.getByRole('heading',{name:'Your report was submitted.'})).toBe(document.activeElement)
+    expect(screen.getByRole('link',{name:'Follow progress in My challenges'}).getAttribute('href')).toBe('/my-challenges')
     expect(screen.getByRole('link',{name:'View your challenge'}).getAttribute('href')).toBe('/challenges/c1')
     expect(submit).toHaveBeenCalledWith({...valid,latitude:23,longitude:84,affectedPeople:12,category:null,publishAudio:false},photo,audio)
+  })
+  it('links server field errors and preserves text, evidence and consent for retry',async()=>{
+    const saved={id:'c1',aiStatus:'MANUAL_REVIEW'} as Challenge
+    const submit=vi.spyOn(api,'submitChallenge').mockRejectedValueOnce(new ApiError(400,{message:'Correct the district.',fieldErrors:[{field:'district',message:'Choose the district where the problem occurred.'}]})).mockResolvedValue(saved)
+    showSubmit();fill()
+    const audio=new File(['audio'],'note.wav',{type:'audio/wav'}), photo=new File(['photo'],'photo.png',{type:'image/png'})
+    fireEvent.change(screen.getByLabelText('Photo (optional)'),{target:{files:[photo]}})
+    fireEvent.change(screen.getByLabelText('Upload audio'),{target:{files:[audio]}})
+    fireEvent.click(screen.getByLabelText('Allow visitors to play this recording after validation'))
+    fireEvent.click(screen.getByRole('button',{name:'Submit challenge'}))
+    const link=await screen.findByRole('link',{name:'Choose the district where the problem occurred.'})
+    expect(link.closest('.submission-feedback')).toBe(document.activeElement)
+    fireEvent.click(link);expect(screen.getByLabelText('District')).toBe(document.activeElement)
+    expect(screen.getByLabelText('Description')).toHaveProperty('value',valid.description)
+    expect(screen.getByLabelText('Allow visitors to play this recording after validation')).toHaveProperty('checked',true)
+    fireEvent.change(screen.getByLabelText('District'),{target:{value:'Ranchi'}})
+    fireEvent.click(screen.getByRole('button',{name:'Submit challenge'}))
+    await screen.findByRole('heading',{name:'Your report was submitted.'})
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({district:'Ranchi',publishAudio:true}),photo,audio)
+  })
+  it('keeps typed coordinates and text usable after both location services fail',async()=>{
+    vi.stubGlobal('navigator',{geolocation:{getCurrentPosition:(_success:unknown,fail:(e:{message:string})=>void)=>fail({message:'Permission denied'})}})
+    const submit=vi.spyOn(api,'submitChallenge').mockResolvedValue({id:'c1',aiStatus:'MANUAL_REVIEW'} as Challenge)
+    showSubmit();fill();act(()=>map.tileError?.());fireEvent.click(screen.getByText('Use my location'))
+    await screen.findByText('Unable to get your location: Permission denied')
+    expect(screen.getByLabelText('Latitude')).toHaveProperty('value',valid.latitude)
+    expect(screen.getByLabelText('Longitude')).toHaveProperty('value',valid.longitude)
+    fireEvent.click(screen.getByRole('button',{name:'Submit challenge'}))
+    await screen.findByRole('heading',{name:'Your report was submitted.'})
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({latitude:23,longitude:84,description:valid.description}),undefined,undefined)
   })
   it('uses the API multipart contract for photo and audio attachments', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response('{}')); vi.stubGlobal('fetch', fetcher)
@@ -112,6 +148,13 @@ describe('citizen submission', () => {
   })
 })
 describe('citizen lists', () => {
+  it('retries a failed own-report list on its current page',async()=>{
+    const own=vi.spyOn(api,'ownChallenges').mockRejectedValueOnce(new Error('Reports unavailable')).mockResolvedValue(page([]))
+    render(<MemoryRouter><MyChallenges/></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button',{name:'Retry loading my challenges'}))
+    await screen.findByText('No challenges submitted.')
+    expect(own.mock.calls[1]).toEqual(own.mock.calls[0])
+  })
   it('answers from My challenges and refreshes private next-action guidance',async()=>{
     const report:OwnChallenge={id:'c1',title:'Own report',status:'SUBMITTED',category:null,affectedPeople:1,fixedConfirmedAt:null,rejectionReason:null,clarificationPending:true,followUpPending:false,nextAction:{responsibleRole:'CITIZEN',instruction:'Reply to the private clarification request in My challenges.',deadline:null}}
     const own=vi.spyOn(api,'ownChallenges').mockResolvedValue(page([report]))
@@ -139,7 +182,7 @@ describe('citizen lists', () => {
   })
   it('renders REJECTED status, reason and challenge link and paginates', async () => {
     const own = vi.spyOn(api,'ownChallenges').mockResolvedValueOnce(page([{id:'c1',title:'Rejected report',status:'REJECTED',rejectionReason:'Insufficient details',nextAction:{responsibleRole:null,instruction:'The report was rejected; no further lifecycle action is required.',deadline:null}} as OwnChallenge],0,false)).mockResolvedValueOnce(page([],1))
-    render(<MemoryRouter><MyChallenges/></MemoryRouter>); expect(await screen.findByText('Status: REJECTED')).toBeTruthy(); expect(screen.getByText('Rejection reason: Insufficient details')).toBeTruthy(); expect(screen.getByRole('link',{name:'Rejected report'}).getAttribute('href')).toBe('/challenges/c1')
+    render(<MemoryRouter><MyChallenges/></MemoryRouter>); expect(await screen.findByText('Status: Rejected')).toBeTruthy(); expect(screen.getByText('Rejection reason: Insufficient details')).toBeTruthy(); expect(screen.getByRole('link',{name:'Rejected report'}).getAttribute('href')).toBe('/challenges/c1')
     fireEvent.click(screen.getByText('Next')); expect(await screen.findByText('No challenges submitted.')).toBeTruthy(); expect(own).toHaveBeenLastCalledWith({page:1,size:20})
   })
   it('lists notifications and marks an unread item read', async () => {

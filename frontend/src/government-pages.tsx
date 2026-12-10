@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, XAxis, YAxis, Tooltip } from 'recharts'
 import { api } from './api'
 import { ErrorDisplay, Loading } from './components'
-import type { Dashboard, Page, Project, PendingFollowUp } from './types'
+import { categoryLabels, statusLabels } from './challenge-options'
+import type { Category, Dashboard, Page, Project, PendingFollowUp, Status } from './types'
 
 function FollowUpQueue() {
   const [result,setResult]=useState<Page<PendingFollowUp> | null>(null);const [error,setError]=useState<unknown>(null)
@@ -16,17 +17,18 @@ function FollowUpQueue() {
   },[page,reload])
   function load(next: number){setResult(null);setError(null);setPage(next);setReload(n=>n+1)}
   return <section aria-label="Pending issue reports"><h2>Issue reports awaiting government review</h2><button onClick={()=>load(page)}>Refresh issue reports</button><ErrorDisplay error={error}/>{!result && !error && <Loading/>}
-    {result && <>{!result.content.length && <p>No issue reports awaiting review.</p>}<ul>{result.content.map(f=><li key={f.id}><Link to={`/challenges/${f.challengeId}`}>{f.title}</Link> — {f.district} — <time dateTime={f.reportedAt}>{new Date(f.reportedAt).toLocaleString()}</time></li>)}</ul>
+    <p>Open the report to read the citizen's concern and record private government follow-up.</p>
+    {result && <>{!result.content.length && <p>No issue reports awaiting review.</p>}<ul className="report-list">{result.content.map(f=><li key={f.id}><h3><Link to={`/challenges/${f.challengeId}`}>{f.title}</Link></h3><dl className="report-meta"><div><dt>District</dt><dd>{f.district}</dd></div><div><dt>Issue reported</dt><dd><time dateTime={f.reportedAt}>{new Date(f.reportedAt).toLocaleString()}</time></dd></div></dl></li>)}</ul>
       <nav aria-label="Pending issue reports pagination"><button disabled={!result.number} onClick={()=>load(page-1)}>Previous pending reports</button><button disabled={result.last} onClick={()=>load(page+1)}>Next pending reports</button></nav></>}
   </section>
 }
 
 export function CountChart({title, counts}: {title: string; counts: Record<string,number>}) {
   const data=Object.entries(counts).map(([name,count]) => ({name,count}))
-  return <figure aria-label={title}><figcaption>{title}</figcaption>{!data.length && <p>No chart data.</p>}<BarChart width={640} height={300} data={data} accessibilityLayer><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" isAnimationActive={false}/></BarChart></figure>
+  return <figure className="analytics-chart" tabIndex={0} aria-label={title}><figcaption>{title}</figcaption>{!data.length && <p>No chart data available.</p>}<BarChart width={640} height={300} data={data} accessibilityLayer><XAxis dataKey="name"/><YAxis allowDecimals={false}/><Tooltip/><Bar dataKey="count" fill="#142d4e" isAnimationActive={false}/></BarChart></figure>
 }
 function CountTable({caption, label, rows, renderLabel, unit='Count'}: {caption: string; label: string; rows: [string,number][]; renderLabel?: (key: string) => ReactNode; unit?: string}) {
-  return <table><caption>{caption}</caption><thead><tr><th scope="col">{label}</th><th scope="col">{unit}</th></tr></thead><tbody>{rows.length ? rows.map(([key,count]) => <tr key={key}><th scope="row">{renderLabel ? renderLabel(key) : key}</th><td>{count}</td></tr>) : <tr><td colSpan={2}>No data.</td></tr>}</tbody></table>
+  return <table><caption>{caption}</caption><thead><tr><th scope="col">{label}</th><th scope="col">{unit}</th></tr></thead><tbody>{rows.length ? rows.map(([key,count]) => <tr key={key}><th scope="row">{renderLabel ? renderLabel(key) : key}</th><td>{count}</td></tr>) : <tr><td colSpan={2}>No data recorded.</td></tr>}</tbody></table>
 }
 function ProjectDirectory() {
   const [page,setPage]=useState(0)
@@ -39,23 +41,23 @@ function ProjectDirectory() {
     return () => {active=false}
   },[page,retry])
   function load(next: number) {setError(null);setResult(null);setPage(next);setRetry(r=>r+1)}
-  return <section><h2>Projects</h2><ErrorDisplay error={error}/>{error ? <button onClick={()=>load(page)}>Retry projects</button> : !result ? <Loading/> :
-    <>{result.content.length ? <ul>{result.content.map(p => <li key={p.id}><Link to={`/projects/${p.id}`}>Open {p.title}</Link> — {p.status}</li>)}</ul> : <p>No projects.</p>}
+  return <section aria-label="Project outcomes"><h2>Project outcomes</h2><p>Open a project to review milestones, impact and pledged, delivered and acknowledged support.</p><ErrorDisplay error={error}/>{error ? <button onClick={()=>load(page)}>Retry projects</button> : !result ? <Loading/> :
+    <>{result.content.length ? <ul className="report-list">{result.content.map(p => <li key={p.id}><h3><Link to={`/projects/${p.id}`}>Open {p.title}</Link></h3><p>Status: {statusLabels[p.status]}</p></li>)}</ul> : <p>No projects have been recorded.</p>}
     <button disabled={!page} onClick={()=>load(page-1)}>Previous projects</button><button disabled={result.last} onClick={()=>load(page+1)}>Next projects</button></>}</section>
 }
 export function GovernmentAnalytics() {
   const [data,setData]=useState<Dashboard | null>(null);const [error,setError]=useState<unknown>(null);const [reload,setReload]=useState(0)
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results/errors while synchronizing a new external API request.
   useEffect(() => {let active=true;setData(null);setError(null);api.analytics().then(d => {if(active)setData(d)}).catch(e => {if(active)setError(e)});return () => {active=false}},[reload])
-  return <><h1>Government analytics</h1><FollowUpQueue/><button onClick={() => setReload(n => n+1)}>Refresh analytics</button><ErrorDisplay error={error}/>{!data ? !error && <Loading/> : <>
+  return <div className="oversight-content"><h1>Government oversight</h1><FollowUpQueue/><ProjectDirectory/><section aria-label="Report analytics"><h2>Report analytics</h2><button onClick={() => setReload(n => n+1)}>Refresh analytics</button><ErrorDisplay error={error}/>{!data ? !error && <Loading/> : <>
     <section><h2>Reports and outcomes</h2><CountTable caption="Report totals and outcomes" label="Measure" rows={[
       ['Total reports',Object.values(data.byStatus).reduce((sum,count) => sum+count,0)],['Unique incidents',data.uniqueIncidents],['Open',data.open],['Resolved',data.resolved],['Rejected',data.rejected],
     ]}/><p>Unique incidents exclude merged duplicate reports. Status, category and district counts include all reports. Resolved reports are DEPLOYED or IMPACT_EVALUATED. This lifecycle count can include later citizen concerns; see issue reports awaiting government review.</p></section>
-    <section><h2>Status</h2><CountTable caption="Reports by status" label="Status" rows={Object.entries(data.byStatus)} renderLabel={key => <Link to={`/explore?status=${encodeURIComponent(key)}`}>{key}</Link>}/><CountChart title="Reports by status chart" counts={data.byStatus}/></section>
-    <section><h2>Category</h2><CountTable caption="Reports by category" label="Category" rows={Object.entries(data.byCategory)} renderLabel={key => <Link to={`/explore?category=${encodeURIComponent(key)}`}>{key}</Link>}/><CountChart title="Reports by category chart" counts={data.byCategory}/></section>
-    <section><h2>Districts</h2><CountTable caption="Districts by report count" label="District" rows={Object.entries(data.byDistrict).sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]))} renderLabel={key => <Link to={`/explore?district=${encodeURIComponent(key)}`}>{key}</Link>}/><CountTable caption="Unique incidents by district" label="District" rows={Object.entries(data.uniqueIncidentsByDistrict)}/></section>
+    <section><h3>Status</h3><CountTable caption="Reports by status" label="Status" unit="Reports" rows={Object.entries(data.byStatus)} renderLabel={key => <Link to={`/explore?status=${encodeURIComponent(key)}`}>{statusLabels[key as Status] ?? key}</Link>}/><CountChart title="Reports by status chart" counts={Object.fromEntries(Object.entries(data.byStatus).map(([key,count])=>[statusLabels[key as Status] ?? key,count]))}/></section>
+    <section><h3>Category</h3><CountTable caption="Reports by category" label="Category" unit="Reports" rows={Object.entries(data.byCategory)} renderLabel={key => <Link to={`/explore?category=${encodeURIComponent(key)}`}>{key==='UNCATEGORIZED'?'Uncategorized':categoryLabels[key as Category] ?? key}</Link>}/><CountChart title="Reports by category chart" counts={Object.fromEntries(Object.entries(data.byCategory).map(([key,count])=>[key==='UNCATEGORIZED'?'Uncategorized':categoryLabels[key as Category] ?? key,count]))}/></section>
+    <section><h3>Districts</h3><CountTable caption="Districts by report count" label="District" unit="Reports" rows={Object.entries(data.byDistrict).sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0]))} renderLabel={key => <Link to={`/explore?district=${encodeURIComponent(key)}`}>{key}</Link>}/><CountTable caption="Unique incidents by district" label="District" unit="Unique incidents" rows={Object.entries(data.uniqueIncidentsByDistrict)}/></section>
     <section><h2>University participation</h2><CountTable caption="Reports assigned by university" label="University ID" rows={Object.entries(data.universityParticipation)} renderLabel={key => <Link to={`/universities/${encodeURIComponent(key)}/departments`}>{key}</Link>}/></section>
-    <section><h2>Pledges</h2><CountTable caption="Pledges by industry organization" label="Industry organization" rows={Object.entries(data.industryPledges)} renderLabel={key => data.industryNames[key] ?? key}/><CountTable caption="Pledges by type" label="Support type" rows={Object.entries(data.pledgesByType)}/><CountTable caption="Funding by currency" label="Currency" unit="Amount" rows={Object.entries(data.fundingByCurrency)}/></section>
-    <section><h2>Lifecycle outcomes</h2><table><caption>Completed lifecycle stage visits</caption><thead><tr><th scope="col">Stage</th><th scope="col">Average seconds</th><th scope="col">Samples</th></tr></thead><tbody>{Object.keys(data.stageSamples).length ? Object.entries(data.stageSamples).map(([stage,count]) => <tr key={stage}><th scope="row">{stage}</th><td>{data.averageStageSeconds[stage] ?? '—'}</td><td>{count}</td></tr>) : <tr><td colSpan={3}>No completed stage visits.</td></tr>}</tbody></table></section>
-  </>}<ProjectDirectory/></>
+    <section><h3>Pledges</h3><CountTable caption="Pledges by industry organization" label="Industry organization" rows={Object.entries(data.industryPledges)} renderLabel={key => data.industryNames[key] ?? key}/><CountTable caption="Pledges by type" label="Support type" rows={Object.entries(data.pledgesByType)} renderLabel={key=>key.replaceAll('_',' ').toLowerCase()}/><CountTable caption="Funding by currency" label="Currency" unit="Amount pledged" rows={Object.entries(data.fundingByCurrency)}/><p>Funding commitments stay separate by currency. Delivery and receipt totals are available within each project.</p></section>
+    <section><h3>Lifecycle outcomes</h3><p>Average seconds are rounded to two decimal places.</p><table className="stage-durations"><caption>Completed lifecycle stage visits</caption><thead><tr><th scope="col">Stage</th><th scope="col">Average seconds</th><th scope="col">Samples</th></tr></thead><tbody>{Object.keys(data.stageSamples).length ? Object.entries(data.stageSamples).map(([stage,count]) => <tr key={stage}><th scope="row">{statusLabels[stage as Status] ?? stage}</th><td>{data.averageStageSeconds[stage]?.toLocaleString(undefined,{maximumFractionDigits:2}) ?? '—'}</td><td>{count}</td></tr>) : <tr><td colSpan={3}>No completed stage visits.</td></tr>}</tbody></table></section>
+  </>}</section></div>
 }

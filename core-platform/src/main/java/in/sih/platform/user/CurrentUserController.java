@@ -12,9 +12,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class CurrentUserController {
     private final UserRepository users;
     public CurrentUserController(UserRepository users) { this.users = users; }
-    public record Account(UUID id, String name, Role role, UUID organizationId) {
+    public record Account(UUID id, String name, Role role, UUID organizationId, boolean emailEnrollmentAvailable) {
         static Account of(User u) {
-            return new Account(u.getId(), u.getName(), u.getRole(), u.getOrganization()==null ? null : u.getOrganization().getId());
+            boolean canEnroll = u.getEmail() == null && u.getPhone() != null
+                    && (u.getRole() == Role.CITIZEN || u.getRole() == Role.UNIVERSITY || u.getRole() == Role.INDUSTRY);
+            return new Account(u.getId(), u.getName(), u.getRole(), u.getOrganization()==null ? null : u.getOrganization().getId(), canEnroll);
         }
     }
 

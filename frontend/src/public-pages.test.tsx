@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { transitionLabel } from './challenge-options'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api, ApiError } from './api'
@@ -54,7 +55,7 @@ describe('public pages', () => {
     await screen.findByText('Try again')
     expect(screen.getByDisplayValue('Reviewed words')).toBeTruthy()
     fireEvent.click(screen.getByText('Publish transcript'))
-    await screen.findByText('Transcript published.')
+    await screen.findByText('Your transcript was published.')
     expect(screen.getByText('Transcript:').parentElement?.textContent).toContain('Reviewed words')
     expect(publish).toHaveBeenCalledWith('c1','Reviewed words',null)
   })
@@ -78,7 +79,8 @@ describe('public pages', () => {
   it('requests recent challenges on landing', async () => {
     const spy=vi.spyOn(api,'challenges').mockResolvedValue(page([detail])); render(<MemoryRouter><Landing/></MemoryRouter>)
     expect(await screen.findByRole('link',{name:'Unsafe water'})).toBeTruthy(); expect(spy).toHaveBeenCalledWith({page:0,size:5})
-    expect(screen.getByRole('link',{name:'Submit a challenge'}).getAttribute('href')).toBe('/submit')
+    expect(screen.getByRole('link',{name:'Report a problem'}).getAttribute('href')).toBe('/submit')
+    expect(screen.getByRole('link',{name:'Browse reports'}).getAttribute('href')).toBe('/explore')
   })
   it('normalizes filters and builds the actual API query',async()=>{
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify(page([])))))
@@ -100,8 +102,10 @@ describe('public pages', () => {
   it('shows the district and published transcript without coordinates or a private audio player', async()=>{
     vi.spyOn(api,'challenges').mockResolvedValue(page([{...detail, status:'VALIDATED', publishedTranscript:'Reviewed words'}]))
     render(<MemoryRouter><Explorer/></MemoryRouter>)
-    expect(await screen.findByText(/Gumla.*VALIDATED/)).toBeTruthy()
-    expect(screen.getByRole('link',{name:'Unsafe water'})).toBeTruthy()
+    const row = (await screen.findByRole('link',{name:'Unsafe water'})).closest('li')!
+    expect(within(row).getByText('Gumla')).toBeTruthy()
+    expect(within(row).getByText('Validated')).toBeTruthy()
+    expect(within(row).getByText('Water and sanitation')).toBeTruthy()
     expect(screen.getByText('Reviewed words')).toBeTruthy()
     expect(screen.queryByText(/coordinates|23, 84/i)).toBeNull()
     expect(screen.queryByLabelText('Citizen voice note')).toBeNull()
@@ -109,8 +113,49 @@ describe('public pages', () => {
   it('shows list load errors',async()=>{
     vi.spyOn(api,'challenges').mockRejectedValue(new ApiError(503,{message:'Service unavailable'}));render(<MemoryRouter><Explorer/></MemoryRouter>);expect(await screen.findByRole('alert')).toHaveProperty('textContent',expect.stringContaining('Service unavailable'))
   })
+  it.each([Landing, Explorer])('retries a failed public list without leaving the page',async Component=>{
+    const get=vi.spyOn(api,'challenges').mockRejectedValueOnce(new Error('Connection interrupted')).mockResolvedValue(page([detail]))
+    render(<MemoryRouter initialEntries={['/explore?district=Gumla&status=VALIDATED&page=2']}><Component/></MemoryRouter>)
+    await screen.findByText('Connection interrupted')
+    fireEvent.click(screen.getByRole('button',{name:'Retry loading reports'}))
+    await screen.findByRole('link',{name:'Unsafe water'})
+    expect(get.mock.calls[1]).toEqual(get.mock.calls[0])
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByRole('button',{name:'Retry loading reports'})).toBeNull()
+  })
+  it('shows readable filter labels while retaining enum values and supports clearing an empty search',async()=>{
+    const get=vi.spyOn(api,'challenges').mockResolvedValue(page([]))
+    render(<MemoryRouter initialEntries={['/explore?category=WATER_SANITATION&status=IMPACT_EVALUATED']}><Explorer/></MemoryRouter>)
+    await screen.findByText(/No reports found/)
+    expect(screen.getByRole('option',{name:'Water and sanitation'})).toHaveProperty('value','WATER_SANITATION')
+    expect(screen.getByRole('option',{name:'Impact evaluated'})).toHaveProperty('value','IMPACT_EVALUATED')
+    expect(screen.getByLabelText('Category')).toHaveProperty('value','WATER_SANITATION')
+    fireEvent.click(screen.getByRole('button',{name:'Clear filters'}))
+    await waitFor(()=>expect(get).toHaveBeenLastCalledWith(expect.objectContaining({category:undefined,status:undefined,page:0})))
+    expect(screen.getByLabelText('Category')).toHaveProperty('value','')
+  })
 })
 describe('challenge detail',()=>{
+  it('puts verified owner guidance and private reply before the dated timeline',async()=>{
+    const own={...detail,rejectionReason:null,clarificationPending:true,followUpPending:false,nextAction:{responsibleRole:'CITIZEN' as const,instruction:'Reply to the private question.',deadline:null}}
+    const getOwn=vi.spyOn(api,'ownChallenges').mockResolvedValue(page([own]))
+    const question={id:'q1',question:'Which tap?',askedAt:detail.createdAt,reply:null,repliedAt:null,canReply:true}
+    const get=vi.spyOn(api,'clarifications').mockResolvedValue({canRequest:false,history:page([question])})
+    vi.spyOn(api,'replyClarification').mockResolvedValue({...question,reply:'North tap',canReply:false})
+    show(detail,'CITIZEN')
+    const guidance=await screen.findByText('Reply to the private question.')
+    const timeline=screen.getByRole('heading',{name:'Lifecycle timeline'})
+    expect(guidance.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('Reply needed: private clarification.')).toBeTruthy()
+    expect(get).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button',{name:'Open private clarification'}))
+    fireEvent.change(await screen.findByLabelText('Clarification reply'),{target:{value:'North tap'}})
+    getOwn.mockResolvedValue(page([{...own,clarificationPending:false,nextAction:detail.nextAction}]))
+    get.mockResolvedValue({canRequest:false,history:page([{...question,reply:'North tap',canReply:false}])})
+    fireEvent.click(screen.getByRole('button',{name:'Send clarification reply'}))
+    await screen.findByText('Review the report.')
+    expect(screen.queryByText('Reply needed: private clarification.')).toBeNull()
+  })
   it.each([null,'CITIZEN','UNIVERSITY','INDUSTRY','GOVERNMENT'] as const)('never loads or offers private history to %s on public detail',async role=>{
     vi.spyOn(api,'ownChallenges').mockResolvedValue(page([]));const get=vi.spyOn(api,'clarifications')
     show(detail,role);await screen.findByRole('heading',{name:'Unsafe water'})
@@ -121,7 +166,7 @@ describe('challenge detail',()=>{
     show({...detail,status:'ASSIGNED',nextAction:{responsibleRole:'UNIVERSITY',instruction,deadline:null}},role)
     expect(await screen.findByText(instruction)).toBeTruthy()
     expect(screen.getByText('Responsible role: UNIVERSITY')).toBeTruthy()
-    expect(screen.queryByRole('button',{name:/Move to/})).toBeNull()
+    expect(screen.queryByRole('button',{name:/Validate report|Confirm category|Assign university|Create project|Record support|Record prototype|Approve pilot|Confirm deployment|Evaluate impact|Reject report|Recall assignment/})).toBeNull()
     expect(screen.queryByText(/Action deadline:/)).toBeNull()
   })
   it.each([
@@ -139,19 +184,19 @@ describe('challenge detail',()=>{
     render(<Timeline events={events}/>);const rows=screen.getAllByRole('listitem');expect(rows[0].textContent).toContain('New report → SUBMITTED');expect(rows[1].textContent).toContain('SUBMITTED → VALIDATED');expect(events[0].toState).toBe('VALIDATED')
   })
   it('uses exactly allowedTransitions rather than deriving actions from status or role',async()=>{
-    show({...detail,allowedTransitions:['PILOT']},'ADMIN');await screen.findByRole('heading',{name:'Unsafe water'});expect(screen.getByRole('button',{name:'Move to PILOT'})).toBeTruthy();expect(screen.queryByRole('button',{name:'Move to VALIDATED'})).toBeNull()
+    show({...detail,allowedTransitions:['PILOT']},'ADMIN');await screen.findByRole('heading',{name:'Unsafe water'});expect(screen.getByRole('button',{name:'Approve pilot'})).toBeTruthy();expect(screen.queryByRole('button',{name:'Validate report'})).toBeNull()
   })
   it('has no transition buttons for an empty allowlist',async()=>{
-    show(detail,null);await screen.findByText('No lifecycle actions available.');expect(screen.queryByRole('button',{name:/Move to/})).toBeNull()
+    show(detail,null);await screen.findByText('No lifecycle actions available.');expect(screen.queryByRole('button',{name:/Validate report|Confirm category|Assign university|Create project|Record support|Record prototype|Approve pilot|Confirm deployment|Evaluate impact|Reject report|Recall assignment/})).toBeNull()
   })
   for(const status of [403,409])it(`shows the backend ${status} message after transition failure`,async()=>{
     show({...detail,allowedTransitions:['REJECTED']});vi.spyOn(api,'transition').mockRejectedValue(new ApiError(status,{code:status===403?'FORBIDDEN':'CONFLICT',message:'Backend rejected this action'}))
-    fireEvent.click(await screen.findByRole('button',{name:'Move to REJECTED'}));fireEvent.change(screen.getByLabelText('Reason (required)'),{target:{value:'Invalid report'}});fireEvent.click(screen.getByText('Submit action'))
+    fireEvent.click(await screen.findByRole('button',{name:'Reject report'}));fireEvent.change(screen.getByLabelText('Reason (required)'),{target:{value:'Invalid report'}});fireEvent.click(screen.getByText('Submit action'))
     expect((await screen.findByRole('alert')).textContent).toContain('Backend rejected this action');expect(api.transition).toHaveBeenCalledWith('c1',expect.objectContaining({toState:'REJECTED',reason:'Invalid report'}))
   })
   for(const target of ['ASSIGNED','PROPOSAL_CREATED','INDUSTRY_CONNECTED'] as Status[])it(`uses the dedicated endpoint for ${target}`,async()=>{
     show({...detail,projectId:'p1',allowedTransitions:[target]});const assign=vi.spyOn(api,'assign').mockResolvedValue(detail);const create=vi.spyOn(api,'createProject').mockResolvedValue({} as never);const pledge=vi.spyOn(api,'pledge').mockResolvedValue({} as never)
-    fireEvent.click(await screen.findByRole('button',{name:`Move to ${target}`}))
+    fireEvent.click(await screen.findByRole('button',{name:transitionLabel(target, 'SUBMITTED')}))
     if(target==='ASSIGNED')fireEvent.change(screen.getByLabelText('University ID'),{target:{value:'org1'}})
     if(target==='PROPOSAL_CREATED')for(const label of ['Project title','Proposal','Team name'])fireEvent.change(screen.getByLabelText(label),{target:{value:label}})
     if(target==='INDUSTRY_CONNECTED'){fireEvent.change(screen.getByLabelText('Support type'),{target:{value:'MENTORSHIP'}});fireEvent.change(screen.getByLabelText('Support description'),{target:{value:'Expert help'}})}
@@ -167,10 +212,20 @@ describe('challenge detail',()=>{
 })
 
 describe('19a detail transition contracts', () => {
+  it('sends an exact decimal funding pledge from challenge detail',async()=>{
+    show({...detail,projectId:'p1',allowedTransitions:['INDUSTRY_CONNECTED']},'INDUSTRY')
+    const pledge=vi.spyOn(api,'pledge').mockResolvedValue({} as never)
+    fireEvent.click(await screen.findByRole('button',{name:'Record support'}))
+    fireEvent.change(screen.getByLabelText('Amount (required for funding)'),{target:{value:'99999999999999999.99'}})
+    fireEvent.change(screen.getByLabelText('Currency (required for funding)'),{target:{value:'INR'}})
+    fireEvent.change(screen.getByLabelText('Support description'),{target:{value:'Equipment grant'}})
+    fireEvent.click(screen.getByText('Submit action'))
+    await waitFor(()=>expect(pledge).toHaveBeenCalledWith('p1',expect.objectContaining({amount:'99999999999999999.99',currency:'INR'})))
+  })
   for (const target of ['VALIDATED','CATEGORIZED','REJECTED','PROTOTYPE','PILOT','DEPLOYED','IMPACT_EVALUATED'] as Status[]) it(`submits and refreshes allowed ${target}`, async () => {
     show({...detail, allowedTransitions:[target]})
     const transition=vi.spyOn(api,'transition').mockResolvedValue(detail)
-    fireEvent.click(await screen.findByRole('button',{name:`Move to ${target}`}))
+    fireEvent.click(await screen.findByRole('button',{name:transitionLabel(target, 'SUBMITTED')}))
     if (target==='CATEGORIZED') fireEvent.change(screen.getByLabelText('Category'),{target:{value:'HEALTH'}})
     if (['REJECTED','PILOT','DEPLOYED'].includes(target)) fireEvent.change(screen.getByLabelText('Reason (required)'),{target:{value:'Reviewed evidence'}})
     if (target==='IMPACT_EVALUATED') fireEvent.change(screen.getByLabelText('Impact summary'),{target:{value:'100 people helped'}})
@@ -183,7 +238,7 @@ describe('19a detail transition contracts', () => {
   it('omits stale funding values after changing support type', async () => {
     show({...detail,projectId:'p1',allowedTransitions:['INDUSTRY_CONNECTED']},'INDUSTRY')
     const pledge=vi.spyOn(api,'pledge').mockResolvedValue({} as never)
-    fireEvent.click(await screen.findByRole('button',{name:'Move to INDUSTRY_CONNECTED'}))
+    fireEvent.click(await screen.findByRole('button',{name:'Record support'}))
     expect(screen.queryByLabelText('Project ID')).toBeNull()
     fireEvent.change(screen.getByLabelText('Amount (required for funding)'),{target:{value:'25'}})
     fireEvent.change(screen.getByLabelText('Currency (required for funding)'),{target:{value:'INR'}})
@@ -196,7 +251,7 @@ describe('19a detail transition contracts', () => {
   it('retries an uncertain pledge with its key and blocks another write after a saved pledge',async()=>{
     show({...detail,projectId:'p1',allowedTransitions:['INDUSTRY_CONNECTED']},'INDUSTRY')
     const pledge=vi.spyOn(api,'pledge').mockRejectedValueOnce(new Error('Response lost')).mockResolvedValue({} as never)
-    fireEvent.click(await screen.findByRole('button',{name:'Move to INDUSTRY_CONNECTED'}))
+    fireEvent.click(await screen.findByRole('button',{name:'Record support'}))
     fireEvent.change(screen.getByLabelText('Support type'),{target:{value:'MENTORSHIP'}})
     fireEvent.change(screen.getByLabelText('Support description'),{target:{value:'Expert advice'}})
     fireEvent.click(screen.getByText('Submit action'));await screen.findByText('Response lost')

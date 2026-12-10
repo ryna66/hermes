@@ -30,6 +30,11 @@ public class SecurityConfig {
                 .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/actuator/health").permitAll()
                 .requestMatchers("/", "/login", "/explore", "/challenges/*", "/universities/*/departments", "/pages/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/otp/request", "/api/auth/otp/verify").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/email/register", "/api/auth/email/activation/request",
+                        "/api/auth/email/activation/complete", "/api/auth/email/login", "/api/auth/email/login/resend",
+                        "/api/auth/email/login/verify", "/api/auth/email/password-reset/request",
+                        "/api/auth/email/password-reset/complete", "/api/partner-applications",
+                        "/api/partner-applications/status").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/challenges", "/api/challenges/*", "/api/challenges/*/audio").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/organizations/*/departments").permitAll()
                 .requestMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole("ADMIN")

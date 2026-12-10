@@ -10,7 +10,7 @@ test('private clarification: admin asks, citizen answers, admin resumes review',
   await report.getByRole('button',{name:'Open private clarification',exact:true}).click()
   await report.getByLabel('Clarification question',{exact:true}).fill('Which borewell tap is affected?')
   await report.getByRole('button',{name:'Send clarification question',exact:true}).click()
-  await expect(page.getByRole('status').filter({hasText:'Clarification saved.'})).toBeVisible()
+  await expect(page.getByRole('status').filter({hasText:'Your clarification was saved.'})).toBeVisible()
   await page.goto(path);await detailValue(page,'Status','SUBMITTED')
 
   await login(page,'CITIZEN');await page.goto('/my-challenges')

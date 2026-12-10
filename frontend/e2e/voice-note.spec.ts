@@ -47,7 +47,7 @@ test('a citizen can preview, publish and withdraw audio independently of a trans
     await expect(visitor.getByText('Transcript:', {exact:true})).toHaveCount(0)
     await page.getByLabel('Transcript to publish').fill('One second of silence.')
     await page.getByRole('button',{name:'Publish transcript'}).click()
-    await expect(page.getByText('Transcript published.')).toBeVisible()
+    await expect(page.getByText('Your transcript was published.')).toBeVisible()
     await page.getByRole('button', {name:'Withdraw public recording'}).click()
     await expect(page.getByText('The recording is private.')).toBeVisible()
     expect((await visitor.request.get(audioUrl, {headers:{Range:'bytes=0-3'}})).status()).toBe(404)

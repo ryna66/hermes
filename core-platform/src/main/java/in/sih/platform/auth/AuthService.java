@@ -17,6 +17,7 @@ public class AuthService {
     private final JwtEncoder encoder;
     private final Clock clock;
     private final Duration jwtTtl;
+    @Value("${auth.email.enabled}") private boolean emailIdentityEnabled;
 
     public AuthService(UserRepository users, OtpService otps, JwtEncoder encoder, Clock clock,
             @Value("${auth.jwt-ttl}") Duration jwtTtl) {
@@ -26,6 +27,7 @@ public class AuthService {
 
     @Transactional
     public Instant register(String name, String phone) {
+        if (emailIdentityEnabled) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use email to register a citizen account");
         if (users.existsByPhone(phone)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Phone is already registered");
         User user = new User();
         user.setName(name.strip()); user.setPhone(phone); user.setRole(Role.CITIZEN); user.setActive(true);
@@ -38,11 +40,15 @@ public class AuthService {
     }
 
     public TokenResponse login(String phone, String otp) {
-        User user = otps.verify(phone, otp);
+        return token(otps.verify(phone, otp));
+    }
+
+    TokenResponse token(User user) {
         Instant now = clock.instant();
         Instant expiresAt = now.plus(jwtTtl);
         JwtClaimsSet claims = JwtClaimsSet.builder().issuer("sih-platform").subject(user.getId().toString())
-                .issuedAt(now).expiresAt(expiresAt).claim("role", user.getRole().name()).build();
+                .issuedAt(now).expiresAt(expiresAt).claim("role", user.getRole().name())
+                .claim("credentialVersion", user.getCredentialVersion()).build();
         String token = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
         return new TokenResponse(token, "Bearer", expiresAt);
     }

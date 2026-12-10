@@ -1,5 +1,32 @@
 import { expect, test } from '@playwright/test'
-import { login, phones, requestOtp } from './helpers.ts'
+import { login, phones, requestOtp, uniqueTitle } from './helpers.ts'
+
+test('citizen returns from sign-in, corrects the report and finds it again',async({page})=>{
+  await page.goto('/submit')
+  await expect(page).toHaveURL(/\/login$/)
+  await expect(page.getByText(/You will return to the report form/)).toBeVisible()
+  const code=await requestOtp(page,phones.CITIZEN)
+  await page.getByLabel('OTP',{exact:true}).fill(code)
+  await page.getByRole('button',{name:'Verify and log in',exact:true}).click()
+  await expect(page).toHaveURL(/\/submit$/)
+  const title=uniqueTitle('Citizen correction')
+  await page.getByLabel('Title',{exact:true}).fill(title)
+  await page.getByRole('button',{name:'Submit challenge',exact:true}).click()
+  await expect(page.locator('.submission-feedback')).toBeFocused()
+  await page.getByRole('link',{name:'description is required.'}).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByLabel('Description',{exact:true})).toBeFocused()
+  await page.getByLabel('Description',{exact:true}).fill('The village borewell needs inspection.')
+  await page.getByLabel('District',{exact:true}).fill('Gumla')
+  await page.getByLabel('Latitude',{exact:true}).fill('23.044')
+  await page.getByLabel('Longitude',{exact:true}).fill('84.542')
+  await expect(page.getByLabel('Title',{exact:true})).toHaveValue(title)
+  await page.getByRole('button',{name:'Submit challenge',exact:true}).click()
+  await expect(page.getByRole('heading',{name:'Your report was submitted.'})).toBeFocused()
+  const path=await page.getByRole('link',{name:'View your challenge'}).getAttribute('href')
+  await page.getByRole('link',{name:'Follow progress in My challenges'}).click()
+  await expect(page.getByRole('link',{name:title,exact:true})).toHaveAttribute('href',path!)
+})
 
 test('citizen visiting an admin route reaches not allowed', async ({ page }) => {
   await login(page, 'CITIZEN')

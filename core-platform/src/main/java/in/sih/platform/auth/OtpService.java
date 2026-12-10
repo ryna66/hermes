@@ -49,7 +49,7 @@ public class OtpService {
     }
     private User lockAccount(String phone) {
         // The account row exists even on first issue, so competing instances lock the same row.
-        return users.findLockedByPhoneAndActiveTrue(phone)
+        return users.findLockedByPhoneAndActiveTrue(phone).filter(user -> user.getEmail() == null)
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Account is unavailable"));
     }
 

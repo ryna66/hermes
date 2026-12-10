@@ -6,13 +6,14 @@ case "${1:-workflow}" in
   workflow|recovery) suite=PostgresWorkflowIT ;;
   durability) suite=OtpAndStorageIT ;;
   onboarding) suite=ProductionOnboardingIT ;;
+  email) suite=EmailIdentityIntegrationTest,EmailIdentityMigrationTest,EmailIdentityPostgresIT ;;
   fulfillment) suite=FulfillmentIntegrationTest; export PILOT_DB_USER=postgres PILOT_DRIVER=org.postgresql.Driver ;;
   pilot) suite=SponsorPilotIntegrationTest; export PILOT_DB_USER=postgres PILOT_DRIVER=org.postgresql.Driver ;;
   clarification) suite=ClarificationPostgresIT ;;
   publication) suite=PublicationPostgresIT ;;
   followup) suite=ChallengeFollowUpPostgresIT ;;
   matching) suite=MatchingPerformanceTest,AnalyticsServiceTest ;;
-  *) echo "Usage: $0 [workflow|matching|durability|onboarding|recovery|clarification|publication|pilot|fulfillment|followup]" >&2; exit 2 ;;
+  *) echo "Usage: $0 [workflow|matching|durability|onboarding|email|recovery|clarification|publication|pilot|fulfillment|followup]" >&2; exit 2 ;;
 esac
 
 # Publish only on loopback. Docker assigns the port and owns this disposable database.
@@ -34,6 +35,9 @@ UPLOAD_DIR="$work/uploads"
 mkdir -m 700 "$UPLOAD_DIR"
 trap 'docker stop "$container" >/dev/null; rm -rf "$work"' EXIT
 export WORKFLOW_PG_URL="jdbc:postgresql://${address}/sih_workflow_test"
+if [[ ${1:-workflow} == email ]]; then
+  export EMAIL_TEST_POSTGRES=1 DB_URL="$WORKFLOW_PG_URL" DB_USERNAME=postgres DB_PASSWORD="$POSTGRES_PASSWORD"
+fi
 mvn -f core-platform/pom.xml -Dtest="$suite" test
 
 if [[ ${1:-workflow} == recovery ]]; then

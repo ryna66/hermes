@@ -10,7 +10,13 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test e2e/gumla.spec.ts e2e/permissions.spec.ts e2e/clarification.spec.ts e2e/sponsor-pilot.spec.ts e2e/voice-note.spec.ts",
-    "e2e:fallback": "playwright test e2e/fallback.spec.ts"
+    "e2e:fallback": "playwright test e2e/fallback.spec.ts",
+    "e2e:email": "playwright test e2e/email-onboarding.spec.ts",
+    "e2e:public": "playwright test e2e/public-layout.spec.ts",
+    "e2e:citizen": "playwright test e2e/citizen-layout.spec.ts",
+    "e2e:admin": "playwright test e2e/admin-layout.spec.ts",
+    "e2e:university": "playwright test e2e/university-layout.spec.ts",
+    "e2e:support": "playwright test e2e/support-layout.spec.ts"
   },
   "dependencies": {
     "leaflet": "^1.9.4",

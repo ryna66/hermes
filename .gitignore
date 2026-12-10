@@ -5,3 +5,4 @@
 frontend/test-results/
 frontend/playwright-report/
 **/uploads/
+/core-platform/email-dev.local.properties

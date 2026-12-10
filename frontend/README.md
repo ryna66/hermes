@@ -19,6 +19,10 @@ In dev, read the OTP in the core service console. Tokens and their backend expir
 are kept in sessionStorage; reload fetches `/api/users/me` to discover the role.
 Expiry and HTTP 401 clear authentication. No role is trusted from browser storage.
 
+With both email mode flags enabled, `/login` offers citizen registration, email sign-in, password recovery, partner applications and private application status. `/admin/accounts` reviews applications using the organization directory. Activation and reset clear the emailed link fragment before posting the token. An existing citizen or partner can use **Link email** after a fresh phone sign-in. [Email setup](../README.md#email-sign-in-and-partner-approval)
+
+Entering through `/submit` explains the citizen sign-in requirement and returns the citizen to that form after either configured sign-in flow. Other roles keep their own landing page. Email mode retains the existing-phone sign-in path for legacy accounts and reviewers while omitting phone registration; disabled email mode shows only the phone flow.
+
 Login/register, landing, explorer and challenge
 detail, citizen submission, my challenges, notifications, admin, university, industry and government pages are implemented. Navigation shows public and permitted
 role pages. Dynamic challenge, university and project URLs require real IDs; no
@@ -48,6 +52,8 @@ anonymous and loading cases.
 
 ## Public pages
 
+The shared header links to the home page and provides keyboard users a skip link. Signed-in users can open notifications and see their unread count. Public lists label district, category and status. **Retry loading reports** preserves the applied filters.
+
 The landing page requests the five most recent public reports (backend sorts by
 createdAt descending). Explorer filters and page are stored in the URL; applying
 filters resets pagination. Public results show district labels; exact report coordinates are restricted by the API.
@@ -65,11 +71,13 @@ verified owner at DEPLOYED or IMPACT_EVALUATED who has not already confirmed.
 
 ## Citizen pages
 
+The submission form groups **Problem details**, **Location** and **Optional evidence**, followed by the public preview. If submission fails, feedback links recognized field errors to the relevant controls and retains the form values. Confirmation links to the saved report and My challenges and explains manual review when applicable.
+
 `/submit` accepts problem details, a Leaflet click location, browser geolocation or
 manual coordinates, and optional photo/audio attachments. The existing API wrapper
 sends the JSON `challenge` part with `photo` and `audio` file parts when attachments
 are present. Validation mirrors ChallengeInput and attachment media types, including
-Spring's default 1 MiB per-file upload limit. Photos can be PNG, JPEG, WebP or GIF; audio can be WAV, WebM, Ogg, MP3 or M4A. Success shows aiStatus and a detail link.
+Spring's default 1 MiB per-file upload limit. Photos can be PNG, JPEG, WebP or GIF; audio can be WAV, WebM, Ogg, MP3 or M4A. Success explains the saved report and its review status.
 
 Submission checks the backend's title limit of 255 characters, description limit of 10,000, and combined title + space + description limit of 10,000 after trimming. An over-limit report remains in the form for correction; saved report text is never shortened for AI enrichment.
 
@@ -81,15 +89,17 @@ its MIME type and language `en`, enforcing the endpoint's 1 MiB limit. Returned 
 fills the editable description; MANUAL_ENTRY displays the backend message and
 preserves typed text. Selected audio is also attached on submission; it can be removed.
 
-`/my-challenges` paginates the citizen's own reports, showing status, rejection reason
-when REJECTED, and detail links. `/notifications` is available to all authenticated
+`/my-challenges` paginates the citizen's own reports, showing readable status, next action, rejection reason
+when REJECTED, and detail links. Verified owners can also open private clarification from report detail. A pending question opens the last history page and focuses its reply field; older pages remain available. Current actions precede the dated lifecycle timeline, and permitted transitions use action verbs. `/notifications` is available to all authenticated
 roles, paginates their notifications and marks unread items read. Successful reads
 refresh the shared unread badge.
 
 ## Admin pages
 
+Each queue entry shows why it needs review. Duplicate review identifies the report being merged, shows candidate similarity and distance, and names the selected original on the merge button. Failed actions retain the moderator’s input. After a successful action, the queue refreshes and offers a separate retry if loading fails.
+
 `/admin/validation` and `/admin/allocation` provide paginated moderation, allocation
-and overdue queue tabs, with the selected queue in the URL. Each report shows its
+and overdue queue choices, with the selected queue in the URL. Each report shows its
 AI suggestion, confidence and moderation reason. Unallocated reports support category
 confirmation/editing, duplicate candidates with similarity/distance, explicit merging
 into a selected original, validation, categorization and rejection with a nonblank
@@ -100,10 +110,11 @@ ranked result or enter another university UUID, then assign. Overdue assignments
 be recalled into allocation. Mutations show success or backend errors and refresh the
 queue, returning to a previous page if the current page becomes empty.
 
-`/admin/accounts` provisions UNIVERSITY, INDUSTRY and GOVERNMENT accounts with name,
-phone and an organization selected by name. The admin-only, paginated `/api/admin/organizations?type=…` directory lists organizations for the chosen role. The server verifies that type when creating the account.
+`/admin/accounts` provisions accounts using a name, phone and organization. With email sign-in enabled, university and industry accounts go through application review, and the phone provisioning form handles government accounts. The admin-only `/api/admin/organizations?type=…` directory lists eligible organizations. The server verifies the organization type when creating the account.
 
 ## University pages
+
+The inbox shows the assignment response, lifecycle state and response deadline. Before the university accepts a partial sponsor offer, it can compare the estimate, offer and revised scope. In the project workspace, if the list fails to reload after a milestone saves, reload it before adding another milestone.
 
 `/university/inbox` provides paginated assignments with All, PENDING, ACCEPTED and
 DECLINED filters, response deadlines and an overdue marker. Pending assignments
@@ -124,6 +135,8 @@ milestones require an outcome. Other reader roles see details without university
 editors. Lifecycle buttons use the challenge's allowedTransitions and the existing
 shared action form; successful transitions refresh the project and allowlist.
 
+Editors require the owning university organization. Proposal saves send only proposal text. **Save impact summary** is a separate action before government impact evaluation; the final government assessment is read-only while proposal edits remain available.
+
 The proposal draft endpoint accepts an accepted assignment or an existing project owned by the signed-in university. In the workspace, generating a draft changes only the editor text. Discard restores the saved proposal. Save proposal persists the reviewed text.
 
 ## Industry and government pages
@@ -132,7 +145,9 @@ The proposal draft endpoint accepts an accepted assignment or an existing projec
 own organization pledges independently. Discovery divides the current result page
 into projects awaiting their first pledge (PROPOSAL_CREATED) and projects already
 supported by industry (INDUSTRY_CONNECTED and later states); both groups can receive
-support. The own-pledges table links to projects supported by this organization.
+support. The organization's commitments appear first as divided rows, each with a
+project link, an aligned promised/delivered/received table and its delivery action.
+Discovery and sponsor pilots follow.
 Project links open `/projects/:id`, showing the industry-facing ID, university,
 status, impact summary and milestone progress/outcomes. Proposal/team details and
 university editing controls are hidden for industry readers, matching the API view.
@@ -140,7 +155,9 @@ university editing controls are hidden for industry readers, matching the API vi
 The project pledge form offers FUNDING, IN_KIND and MENTORSHIP. Funding requires a
 positive amount with at most two decimal places and a three-letter uppercase
 currency; every type requires a nonblank description. Non-funding payloads omit
-amount/currency even after switching from funding. Successful pledges refresh the
+amount/currency even after switching from funding. Both ordinary pledge callers send
+funding amounts as decimal strings. Optional non-funding measures require both a
+positive quantity and its unit, and clear after saving. Successful pledges refresh the
 project and link back to the own-pledges list. Backend errors retain entered fields;
 a refresh error after a successful pledge explicitly reports that it was recorded.
 
@@ -150,9 +167,10 @@ open/resolved/rejected totals, unique incidents and completed lifecycle-stage
 average seconds/sample counts. Recharts bar charts show status and category counts,
 including empty data; matching HTML tables retain accessible values. District rows
 sort by descending report count with alphabetical tie-breaking. Charts use their
-required dimensions and default rendering.
+required dimensions within a keyboard-focusable scrolling figure, keeping the
+narrow page within its viewport. Tables expose the same counts without chart interaction.
 
-District incident counts exclude merged duplicates and credit an incident to its original report’s district. Report counts include every submission. Status, category (including UNCATEGORIZED), and district counts link to filtered reports. Industry counts display organization names. The paginated government directory uses `/api/government/projects` to link to project workspaces.
+Government leads with linked pending citizen concerns, then project outcomes and analytics. District incident counts exclude merged duplicates and credit an incident to its original report’s district. Report counts include every submission. Status, category (including UNCATEGORIZED), and district counts link to filtered reports using readable labels. Industry counts display organization names. Funding commitments remain separate by currency. The paginated government directory uses `/api/government/projects` to link to project workspaces.
 
 Government project readers can run PILOT, DEPLOYED and IMPACT_EVALUATED only when
 returned by the challenge's allowedTransitions. The shared action form submits the
@@ -161,7 +179,17 @@ status and available actions. The API remains authoritative for lifecycle guards
 
 ## Live browser tests
 
-The normal `e2e` script also includes `clarification.spec.ts`: an admin asks about a uniquely titled citizen report, the citizen answers from My challenges, and the admin reads the answer and validates the report. Private history remains readable after validation. The sponsor and voice-note journeys bring the normal suite to seven tests across five specs.
+For public layout checks, start Vite and run `npm run e2e:public` from `frontend/`. This separate three-test Chromium suite intercepts API responses with synthetic records; no Spring service or sign-in is required. It checks desktop and 320-pixel layouts, keyboard focus, filter/history/pagination behavior, list recovery and all five role menus. The normal, outage and email journeys below continue to use the running services.
+
+`npm run e2e:admin` runs two synthetic Chromium checks at 1280 and 320 pixels. They cover source/retained merge labels, candidate metrics, keyboard submission, rejected-mutation focus and input retention, university/manual choices, overdue recall and private publication controls. They complement the live Gumla, clarification, outage and email journeys.
+
+`npm run e2e:university` runs two synthetic Chromium checks at the same widths. They cover expired responses, partial-offer scope, draft review/discard/save, keyboard focus after saves, team and milestone edits, delivery receipts, the final assessment and read-only government controls. Use the live sponsor journey for persisted agreement and receipt acceptance.
+
+`npm run e2e:support` runs two synthetic Chromium checks at 1280 and 320 pixels. They cover separate INR/USD/non-funding units, decimal installments, delivery retry keys, a confirmed save with failed totals refresh, keyboard confirmation and feedback focus, university receipt, government comparison, whole-word table headings, rounded duration averages, keyboard chart scrolling, latest-page private review, rejected-note retention and zero-data analytics. The live sponsor journey verifies persisted pledges, deliveries, receipts and government follow-up.
+
+`npm run e2e:citizen` runs two additional synthetic Chromium checks at 1280 and 320 pixels using the sign-in mode configured in Vite. They check return to submission, keyboard correction links, retained text, failed geolocation and map tiles, private recording consent, manual-review confirmation, report discovery and private reply controls for owner, foreign citizen and anonymous views. These layout fixtures complement the live journeys; they do not establish backend outage or delivery acceptance.
+
+The normal `e2e` script also includes `clarification.spec.ts`: an admin asks about a uniquely titled citizen report, the citizen answers from My challenges, and the admin reads the answer and validates the report. Private history remains readable after validation. The sponsor, voice-note and submit-route correction journeys bring the normal suite to eight tests across five specs.
 
 Playwright uses installed Chromium, one worker and real UI/API calls. Start the
 mock AI and dev core yourself using the root README commands (core output must
@@ -222,6 +250,21 @@ Failures retain a trace and screenshot under `frontend/test-results/`; successfu
 tests retain neither. The tests have no `webServer` configuration, API mocks,
 database writes outside the UI, or fixed OTPs.
 
+#### Local email browser journey
+
+For synthetic mail only, run a loopback capture with Python 3.11 and a private log. Start the dev core with `EMAIL_AUTH_ENABLED=true`, `EMAIL_FROM=pilot@example.invalid`, `EMAIL_SMTP_HOST=127.0.0.1`, `EMAIL_SMTP_PORT=8025`, `EMAIL_SMTP_AUTH=false`, `EMAIL_SMTP_STARTTLS=false` and `EMAIL_PUBLIC_ORIGIN=http://localhost:5173`. Start Vite with `VITE_EMAIL_AUTH_ENABLED=true`.
+
+```sh
+umask 077
+python3.11 -u -m smtpd -n -c DebuggingServer 127.0.0.1:8025 > /tmp/sih-test-mail.log
+```
+
+From `frontend/`, use the dev core log and the capture log. Keep the default disabled email mode for the existing phone-based browser journeys.
+
+```sh
+SIH_CORE_LOG=/tmp/sih-core.log SIH_TEST_MAIL_LOG=/tmp/sih-test-mail.log npm run e2e:email
+```
+
 Offline checks remain separate:
 
 ```sh
@@ -239,7 +282,7 @@ Pending assignments ask the university to accept/decline until the response dead
 
 ## Private clarification
 
-Admins can open a private panel from moderation or challenge detail to request missing information and read history. The original citizen sees a reply-needed marker and private next-action guidance in My challenges, opens the panel and sends an answer. Public detail and other roles do not offer or load the exchange. My challenges has a manual refresh control to discover newly requested details.
+Admins can open a private panel from moderation or challenge detail to request missing information and read history. The original citizen sees a reply-needed marker and private next-action guidance in My challenges or verified-owner detail, opens the panel and sends an answer. Other readers do not see or load the exchange. My challenges has a manual refresh control to discover newly requested details.
 
 | API | Contract |
 | --- | --- |
@@ -273,6 +316,8 @@ In the university project workspace, open **Refresh pledge fulfillment**, then *
 
 Funding inherits the pledge currency. Equipment and other support use the recorded physical unit. Records use authenticated actors, server timestamps and exact decimals. A retry within the form reuses its submission key. Submitted entries remain in the history.
 
+A confirmed delivery, receipt or one-time measure keeps its saved feedback and blocks another entry when totals or installment history cannot refresh. **Reload recorded totals** performs reads without repeating the write. Successful saves refresh totals in place and focus their feedback.
+
 The API exposes project pledge summaries at `GET /api/projects/{id}/pledges`, history at `GET /api/pledges/{id}/entries`, one-time measurement at `PUT /api/pledges/{id}/measure`, deliveries at `POST /api/pledges/{id}/deliveries` and receipts at `POST /api/pledges/{id}/deliveries/{deliveryId}/receipts`. Both write forms send a UUID submissionKey and a positive decimal value.
 
 ## Ordinary pledge retries
@@ -283,7 +328,7 @@ Both the project pledge form and the challenge-detail support action send a UUID
 
 The original citizen opens **Issue follow-up** from My challenges or a deployed/impact-evaluated challenge detail. **Report issue persists or recurred** saves a private explanation. A dated Confirm fixed remains a historical observation, and the citizen can report a later recurrence even after confirming it. Only one report can await government review per challenge.
 
-Government opens **Issue reports awaiting government review** on its dashboard, follows the challenge link, opens **Issue follow-up** and records a review note. The original citizen receives an in-app notice and can read the note in the same panel. After review, another report can be appended. Admins have read access; other citizens, universities, industries and anonymous readers cannot read the exchange.
+Government opens **Issue reports awaiting government review** on its dashboard, follows the challenge link, opens **Issue follow-up** and records a review note. The panel opens the latest history page so the pending concern is within reach, with previous pages still available. Save/error feedback receives focus and rejected reviews retain the note. The original citizen receives an in-app notice and can read the note in the same panel. After review, another report can be appended. Admins have read access; other citizens, universities, industries and anonymous readers cannot read the exchange.
 
 Government review records follow-up; it does not certify a repair or reopen the lifecycle. Deployment/impact states and dashboard counts remain based on the existing lifecycle. Earlier confirmations, proposals, support and feedback remain intact. Active government accounts share the queue; no district reviewer assignment is introduced.
 

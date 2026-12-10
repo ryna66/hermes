@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useParams } from 'react-router-dom'
 import { AuthProvider } from './auth'
 import { useAuth } from './auth-context'
-import { api } from './api'
+import { api, EMAIL_AUTH_ENABLED } from './api'
 import { ErrorDisplay } from './components'
 import { RoleGuard } from './routes'
 import { pages } from './page-routes'
 import Login from './Login'
+import { EmailPassword, LinkEmail } from './EmailLogin'
 import { Landing, Explorer } from './public-pages'
 import ChallengeDetail from './ChallengeDetail'
 import SubmitChallenge from './SubmitChallenge'
@@ -33,18 +34,21 @@ function NotificationsBadge() {
     void poll(); const timer = setInterval(() => void poll(), 60000)
     return () => {active = false; clearInterval(timer); window.removeEventListener('notifications-changed', changed)}
   }, [user])
-  return <><span role="status">Notifications: {error ? 'unavailable' : count ?? 'loading' }{!error && count !== null ? ' unread' : ''}</span><ErrorDisplay error={error}/></>
+  const summary = error ? 'count unavailable' : count === null ? 'loading updates' : `${count} unread`
+  return <><NavLink to="/notifications" aria-label={`Notifications (${summary})`}>Notifications <span role="status">({summary})</span></NavLink><ErrorDisplay error={error}/></>
 }
 function Layout() {
   const {user, logout} = useAuth()
-  const navPages = pages.filter(p => !p.path.includes(':') && (!p.roles || (user && p.roles.includes(user.role))))
+  const navPages = pages.filter(p => p.path !== '/notifications' && !p.path.includes(':') && (!p.roles || (user && p.roles.includes(user.role))))
   return <>
+    <a className="skip-link" href="#main-content">Skip to main content</a>
     <header className="site-header">
       <div className="site-masthead">
-        <p className="site-title">Societal Innovation Platform</p>
+        <Link className="site-title" to="/">Societal Innovation Platform</Link>
         <div className="site-account">
           {user ? <>
             <span>{user.name} ({user.role})</span>
+            {EMAIL_AUTH_ENABLED && user.emailEnrollmentAvailable && <Link to="/link-email">Link email</Link>}
             <button onClick={logout}>Log out</button>
             <NotificationsBadge key={user.id}/>
           </> : <Link to="/login">Login / Register</Link>}
@@ -56,7 +60,7 @@ function Layout() {
         </li>)}</ul>
       </nav>
     </header>
-    <main className="site-content"><Outlet/></main>
+    <main id="main-content" className="site-content" tabIndex={-1}><Outlet/></main>
   </>
 }
 function Placeholder({title}: {title: string}) { const params = useParams(); return <><h1>{title}</h1><p>This page will be implemented in a later milestone.</p>{Object.entries(params).map(([key,value]) => <p key={key}>{key}: {value}</p>)}</> }
@@ -80,6 +84,12 @@ function PageContent({path, title}: {path: string; title: string}) {
   }
 }
 export function AppRoutes() {
-  return <Routes><Route element={<Layout/>}><Route path="/login" element={<Login/>}/><Route path="/not-allowed" element={<><h1>Not allowed</h1><p>Your role cannot access this page.</p><Link to="/">Return home</Link></>}/>{pages.map(p => p.roles ? <Route key={p.path} element={<RoleGuard roles={p.roles}/>}><Route path={p.path} element={<PageContent path={p.path} title={p.title}/>}/></Route> : <Route key={p.path} path={p.path} element={<PageContent path={p.path} title={p.title}/>}/>)}<Route path="*" element={<h1>Page not found</h1>}/></Route></Routes>
+  return <Routes><Route element={<Layout/>}><Route path="/login" element={<Login/>}/>
+    {EMAIL_AUTH_ENABLED && <>
+      <Route path="/activate-account" element={<EmailPassword key="activation"/>}/>
+      <Route path="/reset-password" element={<EmailPassword key="reset" reset/>}/>
+      <Route element={<RoleGuard roles={['CITIZEN','UNIVERSITY','INDUSTRY']}/>}><Route path="/link-email" element={<LinkEmail/>}/></Route>
+    </>}
+    <Route path="/not-allowed" element={<><h1>Not allowed</h1><p>Your role cannot access this page.</p><Link to="/">Return home</Link></>}/>{pages.map(p => p.roles ? <Route key={p.path} element={<RoleGuard roles={p.roles}/>}><Route path={p.path} element={<PageContent path={p.path} title={p.title}/>}/></Route> : <Route key={p.path} path={p.path} element={<PageContent path={p.path} title={p.title}/>}/>)}<Route path="*" element={<h1>Page not found</h1>}/></Route></Routes>
 }
 export default function App() { return <BrowserRouter><AuthProvider><AppRoutes/></AuthProvider></BrowserRouter> }

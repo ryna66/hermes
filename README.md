@@ -12,7 +12,8 @@ A platform connecting citizens, universities, industry and government to address
 - Sponsor-backed projects with university estimates, sponsor offers and scope approval before assignment.
 - Industry project discovery and funding, in-kind and mentorship pledges, with delivery installments and university receipts.
 - Government dashboards for reports, participation, funding and outcomes, plus private follow-up on persistent or recurring deployed issues.
-- OTP login, JWT authentication, role-based access and in-app notifications.
+- OTP login, opt-in email onboarding with partner approval, JWT authentication, role-based access and in-app notifications.
+- Responsive pages for public browsing and all five roles, with keyboard navigation and accessible forms and tables.
 
 Reports follow an enforced lifecycle:
 
@@ -86,10 +87,12 @@ Mock mode requires no provider credentials. It uses deterministic classification
 
 ### 3. Start the backend
 
-In a second terminal at the repository root, with Java 21 selected:
+In a second terminal at the repository root, start the backend with Java 21. This command uses development phone sign-in. For local email registration and sign-in, use the email setup below. [Local email setup](#email-sign-in-and-partner-approval)
 
 ```sh
-AI_BASE_URL=http://localhost:8000 SPRING_PROFILES_ACTIVE=dev mvn -f core-platform/pom.xml spring-boot:run 2>&1 | tee /tmp/sih-core.log
+umask 077
+AI_BASE_URL=http://127.0.0.1:8000 SPRING_PROFILES_ACTIVE=dev EMAIL_AUTH_ENABLED=false \
+  mvn -f core-platform/pom.xml spring-boot:run 2>&1 | tee /tmp/sih-core.log
 ```
 
 The default `dev` profile applies Flyway migrations and seeds sample data: 10 universities, 30 faculty profiles, 20 reports, 8 projects, 5 industry organizations, a government organization and one user per role. Reports use Jharkhand districts and approximate coordinates; organization and faculty identities are fictional.
@@ -102,7 +105,7 @@ In a third terminal at the repository root:
 
 ```sh
 cd frontend
-npm run dev -- --host localhost --port 5173 --strictPort
+VITE_EMAIL_AUTH_ENABLED=false npm run dev -- --host localhost --port 5173 --strictPort
 ```
 
 Open [http://localhost:5173](http://localhost:5173). The frontend defaults to the API at `http://localhost:8080`.
@@ -132,7 +135,7 @@ Open the frontend login page, enter a seeded phone number and request an OTP. Re
 | INDUSTRY | `9000000003` | Industry 1 |
 | GOVERNMENT | `9000000004` | Government |
 
-New citizens can use registration. Administrators provision university, industry and government accounts by selecting a matching organization by name.
+New citizens can register by phone in this mode. Administrators can provision university, industry and government accounts by selecting a matching organization. With email mode enabled, new university and industry users apply for access instead.
 
 OTPs expire after five minutes, are single-use and allow five incorrect attempts by default. Production instances sharing a PostgreSQL database and `JWT_SECRET` share the attempt counter, expiry and resend cooldown. Flyway V5 stores at most one OTP record per account. Its keyed digest uses an OTP-specific key derived from the signing secret. Changing the secret invalidates outstanding codes and tokens. After the cooldown, issuing a new code replaces the old one. A failed send invalidates the pending code, and failed delivery during registration rolls back the new account. JWTs expire after one hour by default; the frontend stores them in `sessionStorage`. Restarting the backend with its ephemeral development signing key invalidates existing tokens.
 
@@ -141,6 +144,14 @@ For API clients, request an OTP with `POST /api/auth/otp/request`, verify it wit
 An active report submitter or active ADMIN can read its uploaded photo with `GET /api/challenges/{id}/photo` and a bearer token. The response contains the original image bytes, a detected `image/png`, `image/jpeg`, `image/webp` or `image/gif` content type, and `Cache-Control: no-store`. Other roles and other citizens cannot read it. Missing or invalid files return 404. The API never returns the private upload path.
 
 The public explorer lists validated reports by district. Exact coordinates are available to the submitting citizen, active admins and the assigned university in the report detail. `GET /api/challenges/{id}/audio` returns private recordings to the submitting citizen and active admins with a bearer token. Visitors can play recordings after the reporter opts in and the report is public. Audio responses use `Cache-Control: no-store`, and public access ends when consent is withdrawn or moderation hides the recording or report. Reviewed transcripts have their own publication control. [Publication workflow](frontend/README.md#citizen-publication-and-moderation)
+
+### Local walkthrough
+
+1. As Citizen, submit two Gumla water reports with identical titles and descriptions. Use latitude and longitude `23.044, 84.542` for the first and `23.045, 84.542` for the second.
+2. As Admin, find the newer report in **Moderation** and choose **View duplicate candidates** on its report card. Keep the first report as the original. Validate and categorize it, then assign it to **University 1** in Allocation.
+3. As University, accept the assignment, review the proposal draft and create the project. Add a completed milestone with a prototype outcome.
+4. As Industry, pledge support on the project and record a delivery. As University, acknowledge receipt and record the prototype.
+5. As Government, approve the pilot, confirm deployment and record an impact assessment. The original citizen can then confirm the fix or report that the issue persists.
 
 ## Configuration
 
@@ -190,7 +201,7 @@ export CORS_ALLOWED_ORIGINS='http://localhost:5173'
 mvn -f core-platform/pom.xml spring-boot:run
 ```
 
-Flyway applies the schema and Hibernate validates it. A new production database has no seeded accounts or organizations. Production OTP sends return HTTP 503 pending an institution-owned delivery gateway. Use the dev profile for the seeded login walkthrough.
+Flyway applies the schema and Hibernate validates it. A new production database has no seeded accounts or organizations. Production phone OTP sends return HTTP 503 pending an institution-owned delivery gateway. Use the dev profile for the seeded login walkthrough.
 
 PostgreSQL data persists in a named Docker volume. To stop the database while retaining data:
 
@@ -224,6 +235,38 @@ onboard add-organization < /secure/path/government.json
 To remove access, save the departing account's UUID in a private JSON file as `{"id":"<account UUID>"}` and run `onboard deactivate < /secure/path/departing-account.json`. The command can be repeated. The account and its history are retained. OTP requests and verifications for that account fail, and issued JWTs receive HTTP 401 on the next authenticated request. A request already authenticated may finish.
 
 For admin recovery, have a reachable administrator provision the approved replacement through the API, confirm the replacement can sign in, then deactivate the former account. If no administrator can sign in, the operator deactivates every unrecoverable active administrator and runs `bootstrap-admin` with the replacement's approved, unused phone. Verify the replacement can sign in and the former token returns HTTP 401. Account recovery requires a working OTP gateway.
+
+### Email sign-in and partner approval
+
+Set `EMAIL_AUTH_ENABLED=true` for Spring and `VITE_EMAIL_AUTH_ENABLED=true` when building the frontend. Citizens can register by email. University and Industry applicants get a private status reference, and an admin verifies affiliation and selects the matching organization. An approved applicant can request a fresh activation link after a delivery failure. Citizens and approved partners set a password and then sign in with it and an emailed code. Resetting a password invalidates prior sessions and pending codes.
+
+Both flags default to disabled. For a local walkthrough, start the loopback SMTP capture on port 8025 in a separate terminal. Use the commands below in place of the phone-mode startup commands. Read activation links and codes in the private capture log. [Start the mail capture](frontend/README.md#local-email-browser-journey)
+
+```sh
+# Backend terminal, from the repository root
+umask 077
+SPRING_PROFILES_ACTIVE=dev EMAIL_AUTH_ENABLED=true \
+  EMAIL_FROM=pilot@example.invalid EMAIL_PUBLIC_ORIGIN=http://localhost:5173 \
+  EMAIL_SMTP_HOST=127.0.0.1 EMAIL_SMTP_PORT=8025 EMAIL_SMTP_AUTH=false EMAIL_SMTP_STARTTLS=false \
+  mvn -f core-platform/pom.xml spring-boot:run 2>&1 | tee /tmp/sih-core.log
+
+# Frontend terminal, from the repository root
+cd frontend
+VITE_EMAIL_AUTH_ENABLED=true npm run dev -- --host localhost --port 5173 --strictPort
+```
+
+| Setting | Purpose |
+| --- | --- |
+| `EMAIL_PUBLIC_ORIGIN` | Exact frontend origin for activation and reset links. Production email sign-in requires HTTPS. |
+| `EMAIL_FROM`, `EMAIL_REPLY_TO` | Approved sender and optional support reply address. |
+| `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT` | Approved SMTP service and port, default `587`. |
+| `EMAIL_SMTP_USERNAME`, `EMAIL_SMTP_PASSWORD` | SMTP credentials from the institution's secret store. |
+| `EMAIL_SMTP_AUTH`, `EMAIL_SMTP_STARTTLS` | Both default to `true`. The production profile requires STARTTLS. |
+| `EMAIL_DAILY_QUOTA` | Maximum delivery attempts shared across instances in a 24-hour window, default `100`. Set this to the approved quota. |
+
+SMTP connect, read and write timeouts are 3 seconds each. Monitor `platform.email.delivery.success` and `platform.email.delivery.failures` by operation. Request limits use the client address seen by Spring. Verify that address through the institution's trusted proxy configuration before staging. Managed sign-in for Admin and Government and real SMTP delivery acceptance are pending.
+
+To migrate an existing account, the citizen or partner links their email after a fresh phone sign-in. If the phone channel is unavailable, an operator verifies identity using the institution's recovery procedure and runs `onboard link-email < /secure/path/email-enrollment.json` with `{"id":"<existing account UUID>","email":"<verified address>"}`. The command uses the same production email settings and signing secret as the application. Completing enrollment retains the original user UUID and relationships, invalidates old sessions and disables phone sign-in for that account. Before enrolling real accounts, rehearse rollback with a release that enforces the migrated account's access rules.
 
 ## Tests and builds
 
@@ -273,7 +316,7 @@ An ADMIN bearer token can read `GET /actuator/metrics` and `GET /actuator/metric
 | `platform.assignments.overdue` | Newly flagged assignments after transaction commit and elapsed time from processing that assignment through commit |
 | `platform.otp.delivery.failures` | Failed sends and time spent attempting delivery |
 
-Operation tags are fixed names. Metrics contain no submitted content, phone numbers, codes or tokens. In-app notifications commit with the workflow. Production SMS and external email are disabled.
+Operation tags are fixed names. Metrics contain no submitted content, phone numbers, codes or tokens. In-app notifications commit with the workflow. Production phone OTP delivery is unavailable. Account email delivery requires an approved SMTP configuration.
 
 `GET /actuator/metrics/platform.moderation.oldest.pending` reports the elapsed seconds since the oldest report in the admin Moderation queue was submitted. An empty queue reports zero. The Moderation tab and gauge share the same filter. Submitted and validated reports are pending, as are categorized reports with an unresolved moderation or duplicate flag. Merged, rejected and assigned reports leave this queue. The queue size is available as `totalElements` on `GET /api/admin/challenges?queue=moderation&size=1`. Track the publication, allocation and overdue queues in their respective tabs.
 
@@ -394,7 +437,7 @@ Restart FastAPI afterward. Tests use the seeded accounts and fresh OTPs from the
 ## Current limitations
 
 - The frontend provides a shared responsive layout; browser accessibility and device testing remain part of deployment acceptance.
-- Real AI capabilities are opt-in and evaluated on synthetic English examples. Production OTP and external SMS/email delivery remain pending. Development defaults to mock AI and console OTP.
+- Real AI capabilities are opt-in and evaluated on synthetic English examples. Production delivery and managed Admin and Government sign-in remain pending. Development defaults to mock AI and console OTP.
 - Pledges record support commitments; they do not process payments.
 - Administrators can look up organizations by type, and government users can browse projects and district incident counts. Account listing remains deferred.
 - Ranking returns all universities and faculty. Densely clustered reports can still yield many duplicate candidates. Production-scale latency has not been measured.

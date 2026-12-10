@@ -20,6 +20,16 @@ async function show(data=history(),changed=vi.fn()) {
 function write(label: string,text: string) {fireEvent.change(screen.getByLabelText(label),{target:{value:text}})}
 
 describe('private clarification panel',()=>{
+  it('opens the outstanding question on the last page and focuses its reply',async()=>{
+    const old={...entry,reply:'Earlier answer',repliedAt:'2026-11-24T12:01:00Z'}
+    const get=vi.spyOn(api,'clarifications').mockResolvedValueOnce(history([old],false,0,false)).mockResolvedValue(history([{...entry,id:'pending',canReply:true}],false,1))
+    render(<ClarificationPanel challengeId="c1" replyPending/>)
+    fireEvent.click(screen.getByRole('button',{name:'Open private clarification'}))
+    const input=await screen.findByLabelText('Clarification reply')
+    expect(input).toBe(document.activeElement)
+    expect(get).toHaveBeenNthCalledWith(2,'c1',1)
+    expect(screen.getByRole('button',{name:'Previous questions'})).toHaveProperty('disabled',false)
+  })
   it('loads on demand and saves a trimmed question before refreshing the parent',async()=>{
     const {get,changed}=await show()
     const post=vi.spyOn(api,'askClarification').mockResolvedValue(entry)
@@ -30,7 +40,7 @@ describe('private clarification panel',()=>{
     expect(post).toHaveBeenCalledWith('c1','Which tap is affected?')
     expect(changed).toHaveBeenCalledTimes(1)
     expect(screen.queryByLabelText('Clarification question')).toBeNull()
-    expect(screen.getByText('Clarification saved.')).toBeTruthy()
+    expect(screen.getByText('Your clarification was saved.')).toBeTruthy()
   })
   it.each([400,403,409,503])('retains a question and avoids parent remount on HTTP %s',async status=>{
     const {changed}=await show()
@@ -84,7 +94,7 @@ describe('private clarification panel',()=>{
     if(failure==='history')get.mockRejectedValue(new ApiError(503,{message:'Refresh unavailable'}))
     else changed.mockRejectedValueOnce(new Error('Parent refresh unavailable'))
     write('Clarification question','Which tap?');fireEvent.click(screen.getByRole('button',{name:'Send clarification question'}))
-    await screen.findByText('Clarification saved. Refresh failed; reload before taking another action.')
+    await screen.findByText('Your clarification was saved. Refresh failed; reload before taking another action.')
     expect(screen.queryByRole('button',{name:'Send clarification question'})).toBeNull()
     get.mockResolvedValue(history([entry],false))
     fireEvent.click(screen.getByRole('button',{name:'Reload private clarifications'}))
@@ -97,6 +107,6 @@ describe('private clarification panel',()=>{
     write('Clarification question','Which tap?');fireEvent.click(screen.getByRole('button',{name:'Send clarification question'}))
     expect(screen.getByRole('button',{name:'Send clarification question'}).closest('fieldset')).toHaveProperty('disabled',true)
     resolve(entry);await waitFor(()=>expect(post).toHaveBeenCalledTimes(1))
-    await screen.findByText('Clarification saved.')
+    await screen.findByText('Your clarification was saved.')
   })
 })

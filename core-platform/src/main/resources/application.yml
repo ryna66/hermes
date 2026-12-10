@@ -1,6 +1,19 @@
 spring:
   profiles:
     default: dev
+  mail:
+    host: ${EMAIL_SMTP_HOST:}
+    port: ${EMAIL_SMTP_PORT:587}
+    username: ${EMAIL_SMTP_USERNAME:}
+    password: ${EMAIL_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${EMAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${EMAIL_SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${EMAIL_SMTP_STARTTLS:true}
+      mail.smtp.ssl.checkserveridentity: true
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
   jpa:
     open-in-view: false
     hibernate:
@@ -10,6 +23,9 @@ spring:
 server:
   port: ${SERVER_PORT:8080}
 management:
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
@@ -19,6 +35,12 @@ auth:
   otp-ttl: ${OTP_TTL:PT5M}
   otp-resend-delay: ${OTP_RESEND_DELAY:PT30S}
   otp-max-attempts: ${OTP_MAX_ATTEMPTS:5}
+  email:
+    enabled: ${EMAIL_AUTH_ENABLED:false}
+    origin: ${EMAIL_PUBLIC_ORIGIN:http://localhost:5173}
+    from: ${EMAIL_FROM:}
+    reply-to: ${EMAIL_REPLY_TO:}
+    daily-quota: ${EMAIL_DAILY_QUOTA:100}
 workflow:
   university-response-deadline: ${UNIVERSITY_RESPONSE_DEADLINE:P7D}
 storage:

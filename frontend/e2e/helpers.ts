@@ -1,6 +1,8 @@
 import { open, stat } from 'node:fs/promises'
 import { expect } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { statusLabels, transitionLabel } from '../src/challenge-options.ts'
+import type { Status } from '../src/types.ts'
 
 export const phones = {
   CITIZEN: '9000000000', ADMIN: '9000000001', UNIVERSITY: '9000000002',
@@ -75,7 +77,7 @@ export async function submitReport(page: Page, title: string, latitude = '23.044
     await expect(preview).not.toContainText(latitude)
   }
   await page.getByRole('button', { name: 'Submit challenge', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Challenge submitted', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Your report was submitted.', exact: true })).toBeVisible()
   const href = await page.getByRole('link', { name: 'View your challenge', exact: true }).getAttribute('href')
   if (!href?.match(/^\/challenges\/[0-9a-f-]+$/i)) throw new Error('Submission did not expose a challenge detail link')
   return href
@@ -101,12 +103,12 @@ export async function findReport(page: Page, title: string, href: string, kind: 
 }
 
 export async function detailValue(page: Page, label: string, value: string) {
-  await expect(page.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]')).toHaveText(value)
+  await expect(page.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]')).toHaveText(label === 'Status' ? statusLabels[value as Status] : value)
 }
 
-export async function move(page: Page, target: string, reason?: string, category?: string) {
-  await page.getByRole('button', { name: `Move to ${target}`, exact: true }).click()
-  const form = page.locator('form').filter({ has: page.getByRole('heading', { name: `Move to ${target}`, exact: true }) })
+export async function move(page: Page, target: Status, reason?: string, category?: string) {
+  await page.getByRole('button', { name: transitionLabel(target, 'SUBMITTED'), exact: true }).click()
+  const form = page.locator('form').filter({ has: page.getByRole('heading', { name: transitionLabel(target, 'SUBMITTED'), exact: true }) })
   await expect(form).toBeVisible()
   if (category) await form.locator('select[name="category"]').selectOption(category)
   if (reason) await form.locator('textarea[name="reason"]').fill(reason)

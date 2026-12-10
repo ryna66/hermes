@@ -29,5 +29,5 @@ export default function LocationPicker({latitude, longitude, onChange}: {latitud
     else marker.current = L.circleMarker(point, {radius: 7}).addTo(map)
     // Keep typed coordinates and geolocation out of automatic tile requests.
   }, [latitude, longitude])
-  return <section aria-label="Location picker"><p>Click the map to select a location, use your location, or enter coordinates below.</p>{failed && <p role="status">Map tiles are unavailable. You can still enter coordinates or use your location.</p>}<div ref={container} aria-label="Select challenge location" style={{height: 360}}/></section>
+  return <section aria-label="Location picker"><p>Click the map to select a location, use your location, or enter coordinates directly.</p>{failed && <p role="status">Map tiles are unavailable. You can still enter coordinates or use your location.</p>}<div ref={container} aria-label="Select challenge location" style={{height: 360}}/></section>
 }

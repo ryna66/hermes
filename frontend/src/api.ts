@@ -1,6 +1,7 @@
 import type * as T from './types'
 import { clearSession, tokenForRequest } from './session'
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '')
+export const EMAIL_AUTH_ENABLED = import.meta.env.VITE_EMAIL_AUTH_ENABLED === 'true'
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
@@ -38,6 +39,21 @@ export const api = {
   register: (name: string, phone: string) => request<{expiresAt: string}>('/auth/register', 'POST', { name, phone }),
   requestOtp: (phone: string) => request<{expiresAt: string}>('/auth/otp/request', 'POST', { phone }),
   verifyOtp: (phone: string, otp: string) => request<T.Token>('/auth/otp/verify', 'POST', { phone, otp }),
+  emailRegister: (name: string, email: string) => request<void>('/auth/email/register', 'POST', {name, email}),
+  emailActivation: (email: string) => request<void>('/auth/email/activation/request', 'POST', {email}),
+  emailReset: (email: string) => request<void>('/auth/email/password-reset/request', 'POST', {email}),
+  emailPassword: (token: string, password: string, reset: boolean) => request<void>(
+    reset ? '/auth/email/password-reset/complete' : '/auth/email/activation/complete', 'POST', {token, password}),
+  emailLogin: (email: string, password: string) => request<T.EmailCode>('/auth/email/login', 'POST', {email, password}),
+  emailResend: (challengeId: string) => request<T.EmailCode>('/auth/email/login/resend', 'POST', {challengeId}),
+  emailVerify: (challengeId: string, code: string) => request<T.Token>('/auth/email/login/verify', 'POST', {challengeId, code}),
+  linkEmail: (email: string) => request<void>('/auth/email/link', 'POST', {email}),
+  partnerApply: (input: T.PartnerInput) => request<T.PartnerStatus>('/partner-applications', 'POST', input),
+  partnerStatus: (referenceCode: string) => request<T.PartnerStatus>('/partner-applications/status', 'POST', {referenceCode}),
+  partnerApplications: (status: T.ApplicationStatus, page: number) => request<T.Page<T.PartnerReview>>(
+    '/admin/partner-applications' + query({status, page, size:20})),
+  decidePartner: (uuid: string, input: T.PartnerDecision) => request<{decision: T.PartnerReview; activationDelivery: 'SENT' | 'FAILED' | 'NOT_ATTEMPTED'}>(
+    `/admin/partner-applications/${id(uuid)}/decision`, 'POST', input),
   me: () => request<T.Account>('/users/me'),
   challenges: (params: Paging & { district?: string; category?: T.Category; uncategorized?: boolean; status?: T.Status } = {}) => request<T.Page<T.Challenge>>('/challenges' + query(params)),
   challenge: (uuid: string) => request<T.Detail>(`/challenges/${id(uuid)}`),

@@ -1,9 +1,38 @@
 import {afterEach,it,expect,vi} from 'vitest'
-import {cleanup,fireEvent,render,screen} from '@testing-library/react'
+import {cleanup,fireEvent,render,screen,within,waitFor} from '@testing-library/react'
 import {PledgeFulfillment} from './PledgeFulfillment'
 import {api} from './api'
 const summary={id:'p',projectId:'project',supportType:'FUNDING',description:'Synthetic funds',unit:'INR',promised:'40000',delivered:'15000',received:'12000'}
 afterEach(()=>{cleanup();vi.restoreAllMocks()})
+it('keeps a confirmed write blocked after totals fail and reloads without another write',async()=>{
+  const save=vi.spyOn(api,'pledgeDelivery').mockResolvedValue({id:'e',deliveryId:null,actorId:'a',createdAt:'2026-12-10',value:'0.01',received:'0'})
+  const changed=vi.fn().mockRejectedValueOnce(new Error('Totals unavailable')).mockResolvedValue(undefined)
+  render(<PledgeFulfillment summary={summary} role="INDUSTRY" changed={changed}/>)
+  fireEvent.change(screen.getByLabelText('Delivered increment'),{target:{value:'0.01'}});fireEvent.click(screen.getByText('Review entry'))
+  expect(screen.getByText('Confirm delivery of 0.01 INR for this installment.')).toBeTruthy();fireEvent.click(screen.getByText('Confirm entry'))
+  await screen.findByText('Totals unavailable');expect(screen.queryByLabelText('Delivered increment')).toBeNull()
+  expect(screen.getByText(/Your entry was saved. Refresh failed/)).toBeTruthy()
+  fireEvent.click(screen.getByText('Reload recorded totals'));await screen.findByLabelText('Delivered increment')
+  expect(save).toHaveBeenCalledOnce();expect(changed).toHaveBeenCalledTimes(2)
+})
+it('shows exact decimal strings with non-funding units and zero received',()=>{
+  render(<PledgeFulfillment summary={{...summary,supportType:'MENTORSHIP',unit:'hours',promised:'99999999999999999.99',delivered:'0.01',received:'0.00'}} role="GOVERNMENT" changed={()=>{}}/>)
+  expect(screen.getByRole('row',{name:'Promised 99999999999999999.99 hours'})).toBeTruthy()
+  expect(screen.getByRole('row',{name:'Reported delivered 0.01 hours'})).toBeTruthy()
+  expect(screen.getByRole('row',{name:'Acknowledged received 0.00 hours'})).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'Review entry'})).toBeNull()
+})
+it('retains a one-time measure on rejection and blocks a saved measure until refreshed',async()=>{
+  const measure=vi.spyOn(api,'pledgeMeasure').mockRejectedValueOnce(new Error('Measure rejected')).mockResolvedValue({...summary,unit:'hours',promised:'12.25'})
+  const changed=vi.fn().mockRejectedValue(new Error('Totals unavailable'))
+  render(<PledgeFulfillment summary={{...summary,supportType:'MENTORSHIP',promised:null,unit:null}} role="INDUSTRY" changed={changed}/>)
+  fireEvent.change(screen.getByLabelText('Promised quantity'),{target:{value:'12.25'}});fireEvent.change(screen.getByLabelText('Unit'),{target:{value:'hours'}})
+  fireEvent.click(screen.getByText('Save measure'));await screen.findByText('Measure rejected')
+  expect(screen.getByLabelText('Promised quantity')).toHaveProperty('value','12.25')
+  fireEvent.click(screen.getByText('Save measure'));await screen.findByText('Totals unavailable')
+  expect(measure).toHaveBeenLastCalledWith('p','12.25','hours');expect(screen.queryByText('Save measure')).toBeNull()
+  await waitFor(()=>expect(screen.getByText('Reload recorded totals')).toHaveProperty('disabled',false))
+})
 it('retains the submission key and amount after an ambiguous failure',async()=>{
   const save=vi.spyOn(api,'pledgeDelivery').mockRejectedValueOnce(new Error('Connection lost')).mockResolvedValue({id:'e',deliveryId:null,actorId:'a',createdAt:'2026-11-24',value:'15000',received:'0'})
   const changed=vi.fn()
@@ -13,14 +42,14 @@ it('retains the submission key and amount after an ambiguous failure',async()=>{
   fireEvent.click(screen.getByText('Confirm entry'))
   await screen.findByText('Connection lost')
   fireEvent.click(screen.getByText('Confirm entry'))
-  await screen.findByText('Entry saved. Refreshing recorded totals.')
+  await screen.findByText('Your entry was saved. Recorded totals are up to date.')
   expect(save.mock.calls[0]).toEqual(save.mock.calls[1]);expect(changed).toHaveBeenCalledTimes(1)
 })
 it('lets government read the three figures without delivery or receipt controls',()=>{
   render(<PledgeFulfillment summary={summary} role="GOVERNMENT" changed={()=>{}}/>)
-  expect(screen.getByText('Promised: 40000 INR')).toBeTruthy()
-  expect(screen.getByText('Reported delivered: 15000 INR')).toBeTruthy()
-  expect(screen.getByText('Acknowledged received: 12000 INR')).toBeTruthy()
+  expect(within(screen.getByRole('row',{name:'Promised 40000 INR'})).getByRole('cell').textContent).toBe('40000 INR')
+  expect(within(screen.getByRole('row',{name:'Reported delivered 15000 INR'})).getByRole('cell').textContent).toBe('15000 INR')
+  expect(within(screen.getByRole('row',{name:'Acknowledged received 12000 INR'})).getByRole('cell').textContent).toBe('12000 INR')
   expect(screen.queryByLabelText('Delivered increment')).toBeNull()
 })
 it('acknowledges the selected installment and shows its available balance',async()=>{
@@ -32,6 +61,7 @@ it('acknowledges the selected installment and shows its available balance',async
   expect(screen.getByText(/Available to acknowledge: 3000.00 INR/)).toBeTruthy()
   fireEvent.change(field,{target:{value:'3000'}})
   fireEvent.click(screen.getByText('Review entry'));fireEvent.click(screen.getByText('Confirm entry'))
-  await screen.findByText('Entry saved. Refreshing recorded totals.')
+  await screen.findByText('Your entry was saved. Recorded totals are up to date.')
   expect(save).toHaveBeenCalledWith('p',expect.any(String),'3000','d1')
+  expect(screen.getByRole('status').closest('[tabindex="-1"]')).toBe(document.activeElement)
 })

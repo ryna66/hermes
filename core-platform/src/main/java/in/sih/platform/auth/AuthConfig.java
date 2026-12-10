@@ -51,7 +51,10 @@ public class AuthConfig {
     private static OAuth2TokenValidatorResult validateAccount(Jwt jwt, UserRepository users) {
         if (jwt.getSubject() != null && jwt.getClaims().get("role") instanceof String role) {
             try {
-                if (users.existsByIdAndRoleAndActiveTrue(UUID.fromString(jwt.getSubject()), Role.valueOf(role)))
+                Object claim = jwt.getClaims().get("credentialVersion");
+                int version = claim instanceof Number number ? number.intValue() : 0;
+                if (users.existsByIdAndRoleAndCredentialVersionAndActiveTrue(
+                        UUID.fromString(jwt.getSubject()), Role.valueOf(role), version))
                     return OAuth2TokenValidatorResult.success();
             } catch (IllegalArgumentException ignored) {
                 // Invalid account claims use the same response as a disabled account.

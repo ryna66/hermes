@@ -32,6 +32,7 @@ public class PlannedApiService {
     private final Clock clock;
     private final ClarificationRepository clarifications;
     private final ChallengeFollowUpRepository followUps;
+    @Value("${auth.email.enabled}") private boolean emailIdentityEnabled;
     public PlannedApiService(UserRepository users, OrganizationRepository organizations, FacultyProfileRepository faculty,
             TeamMemberRepository members, ChallengeRepository challenges, ChallengeEventRepository events,
             ProjectRepository projects, ChallengeService intake, AiClient ai, @Value("${ai.confidence-threshold:0.70}") double threshold, Clock clock, ClarificationRepository clarifications, ChallengeFollowUpRepository followUps) {
@@ -148,6 +149,8 @@ public class PlannedApiService {
     public CurrentUserController.Account provision(UUID actor,PlannedApiController.AccountInput input) {
         WorkflowService.requireRole(intake.actor(actor),Role.ADMIN);
         WorkflowService.require(input.role()!=Role.CITIZEN,"Use citizen registration for citizens");
+        WorkflowService.require(!emailIdentityEnabled || (input.role()!=Role.UNIVERSITY && input.role()!=Role.INDUSTRY),
+                "University and Industry accounts require an approved application");
         Organization org=null;
         if(input.role()==Role.ADMIN) WorkflowService.require(input.organizationId()==null,"ADMIN must have no organization");
         else {
