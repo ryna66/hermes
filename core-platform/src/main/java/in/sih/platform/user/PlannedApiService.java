@@ -1,5 +1,7 @@
 package in.sih.platform.user;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.config.OperationalMetrics;
 import in.sih.platform.ai.*;
 import in.sih.platform.challenge.*;
@@ -41,16 +43,20 @@ public class PlannedApiService {
         this.clock=clock;this.clarifications=clarifications;
         this.followUps=followUps;
     }
-    private Pageable paging(int page,int size) {
+    private Pageable paging(int page,int size,Sort sort) {
         WorkflowService.require(page>=0 && size>=1 && size<=100,"Page must be nonnegative and size between 1 and 100");
-        return PageRequest.of(page,size,Sort.by(Sort.Order.desc("createdAt"),Sort.Order.asc("id")));
+        return PageRequest.of(page,size,sort);
     }
     public record OwnChallenge(UUID id,String title,ChallengeStatus status,Category category,int affectedPeople,Instant fixedConfirmedAt,String rejectionReason,NextAction nextAction,boolean clarificationPending,boolean followUpPending) { }
     @Transactional(readOnly=true)
     public Page<OwnChallenge> own(UUID actor,int page,int size) {
+        return own(actor,page,size,ListOrder.NEWEST);
+    }
+    @Transactional(readOnly=true)
+    public Page<OwnChallenge> own(UUID actor,int page,int size,ListOrder sort) {
         WorkflowService.requireRole(intake.actor(actor),Role.CITIZEN);
         Instant now=clock.instant();
-        var result=challenges.findAll((r,q,b)->b.equal(r.get("submittedBy").get("id"),actor),paging(page,size));
+        var result=challenges.findAll((r,q,b)->b.equal(r.get("submittedBy").get("id"),actor),paging(page,size,sort.byTitleOrDate()));
         var pending=clarifications.pendingIds(result.getContent().stream().map(Challenge::getId).toList());
         var followUpPending=followUps.pendingIds(result.getContent().stream().map(Challenge::getId).toList());
         return result.map(c->{
@@ -102,7 +108,7 @@ public class PlannedApiService {
     @Transactional(readOnly=true)
     public Page<OrganizationOption> organizationOptions(UUID actor, OrganizationType type, int page, int size) {
         WorkflowService.requireRole(intake.actor(actor),Role.ADMIN);
-        return organizations.findByType(type, paging(page,size)).map(o -> new OrganizationOption(o.getId(),o.getName()));
+        return organizations.findByType(type, paging(page,size,ListOrder.NEWEST.byDate())).map(o -> new OrganizationOption(o.getId(),o.getName()));
     }
     private Organization university(UUID actor) {
         User user=intake.actor(actor); WorkflowService.requireRole(user,Role.UNIVERSITY);
@@ -137,11 +143,11 @@ public class PlannedApiService {
     public record Inbox(UUID id,String title,String description,boolean hasAudio,String publishedTranscript,ChallengeStatus status,Category category,
             AssignmentResponse assignmentResponse,Instant responseDeadline,boolean overdue,UUID projectId,NextAction nextAction,boolean pilotProposal, boolean proposalBlocked) { }
     @Transactional(readOnly=true)
-    public Page<Inbox> inbox(UUID actor,AssignmentResponse response,int page,int size) {
+    public Page<Inbox> inbox(UUID actor,AssignmentResponse response,int page,int size,ListOrder sort) {
         UUID org=university(actor).getId();
         Instant now=clock.instant();
         return challenges.findAll((r,q,b)->response==null?b.equal(r.get("assignedUniversity").get("id"),org):
-            b.and(b.equal(r.get("assignedUniversity").get("id"),org),b.equal(r.get("assignmentResponse"),response)),paging(page,size))
+            b.and(b.equal(r.get("assignedUniversity").get("id"),org),b.equal(r.get("assignmentResponse"),response)),paging(page,size,sort.byTitleOrDate()))
             .map(c->new Inbox(c.getId(),c.getTitle(),c.getDescription(),c.publicAudio(),c.publicTranscript(),c.getStatus(),c.getCategory(),c.getAssignmentResponse(),c.getResponseDeadline(),
                 c.getAssignmentResponse()==AssignmentResponse.PENDING && c.getResponseDeadline()!=null && !c.getResponseDeadline().isAfter(now),
                 projects.findByChallengeId(c.getId()).map(Project::getId).orElse(null),NextAction.of(c,now), c.pilotProposal(), c.pilotProposal() && c.getSponsorPilot().blocksProposal()));

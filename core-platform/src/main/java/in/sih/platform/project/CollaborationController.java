@@ -1,4 +1,6 @@
 package in.sih.platform.project;
+
+import in.sih.platform.config.ListOrder;
 import in.sih.platform.challenge.ChallengeService;
 import in.sih.platform.user.User;
 import jakarta.validation.Valid;
@@ -34,11 +36,11 @@ public class CollaborationController {
         return org.springframework.http.ResponseEntity.status(result.replay()?org.springframework.http.HttpStatus.OK:org.springframework.http.HttpStatus.CREATED).body(result.pledge());
     }
     @GetMapping({"/api/industry/projects","/api/industry/matched-problems"}) @PreAuthorize("hasRole('INDUSTRY')")
-    public Page<View> matched(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return service.matched(actor(jwt),page,size);}
+    public Page<View> matched(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(defaultValue="OLDEST") ListOrder sort){return service.matched(actor(jwt),page,size,sort);}
     @GetMapping("/api/government/projects") @PreAuthorize("hasRole('GOVERNMENT')")
-    public Page<ProjectEntry> directory(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return service.directory(actor(jwt),page,size);
+    public Page<ProjectEntry> directory(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size, @RequestParam(defaultValue="NEWEST") ListOrder sort) {
+        return service.directory(actor(jwt),page,size,sort);
     }
     @GetMapping("/api/industry/pledges") @PreAuthorize("hasRole('INDUSTRY')")
-    public Page<SupportView> pledges(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return service.pledges(actor(jwt),page,size);}
+    public Page<SupportView> pledges(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(defaultValue="NEWEST") ListOrder sort){return service.pledges(actor(jwt),page,size,sort);}
 }

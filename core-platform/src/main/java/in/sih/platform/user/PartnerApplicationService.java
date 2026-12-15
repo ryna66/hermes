@@ -1,5 +1,7 @@
 package in.sih.platform.user;
 
+import in.sih.platform.config.ListOrder;
+
 import static in.sih.platform.auth.IdentitySecrets.normalizeEmail;
 import static in.sih.platform.user.PartnerApplication.Status.*;
 
@@ -16,7 +18,6 @@ import java.util.Objects;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -80,9 +81,9 @@ class PartnerApplicationService {
                 .map(PartnerApplicationService::publicView).orElseThrow(PartnerApplicationService::missing);
     }
 
-    Page<Review> list(PartnerApplication.Status status, int page, int size) {
+    Page<Review> list(PartnerApplication.Status status, int page, int size, ListOrder sort) {
         if (page < 0 || size < 1 || size > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid page or size");
-        return applications.findByStatus(status, PageRequest.of(page, size, Sort.by("submittedAt", "id")))
+        return applications.findByStatus(status, PageRequest.of(page, size, sort.byDateOrTitle("submittedAt", "name")))
                 .map(PartnerApplicationService::review);
     }
 

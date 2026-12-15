@@ -1,5 +1,7 @@
 package in.sih.platform.user;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.auth.IdentityLimit;
 import in.sih.platform.auth.IdentitySecrets;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,8 +43,8 @@ class PartnerApplicationController {
 
     @GetMapping("/api/admin/partner-applications") @PreAuthorize("hasRole('ADMIN')")
     Page<PartnerApplicationService.Review> list(@RequestParam(defaultValue = "PENDING") PartnerApplication.Status status,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return applications.list(status, page, size);
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size, @RequestParam(defaultValue="OLDEST") ListOrder sort) {
+        return applications.list(status, page, size, sort);
     }
 
     @PostMapping("/api/admin/partner-applications/{id}/decision") @PreAuthorize("hasRole('ADMIN')")

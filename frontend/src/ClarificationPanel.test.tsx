@@ -7,11 +7,11 @@ import type { Clarification, ClarificationHistory } from './types'
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals()})
 const entry: Clarification={id:'q1',question:'Which tap is affected?',askedAt:'2026-11-24T12:00:00Z',reply:null,repliedAt:null,canReply:false}
 function history(content: Clarification[]=[],canRequest=true,number=0,last=true): ClarificationHistory {
-  return {canRequest,history:{content,number,last,size:20,totalElements:content.length,totalPages:last ? 1 : 2}}
+  return {canRequest,history:{content,number,last,size:20,totalElements:content.length,totalPages:last && number===0 ? 1 : 2}}
 }
 async function show(data=history(),changed=vi.fn()) {
   const get=vi.spyOn(api,'clarifications').mockResolvedValue(data)
-  render(<ClarificationPanel challengeId="c1" changed={changed}/>)
+  render(<ClarificationPanel challengeId="c1" status="SUBMITTED" changed={changed}/>)
   expect(get).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button',{name:'Open private clarification'}))
   await screen.findByText(/History page/)
@@ -20,15 +20,28 @@ async function show(data=history(),changed=vi.fn()) {
 function write(label: string,text: string) {fireEvent.change(screen.getByLabelText(label),{target:{value:text}})}
 
 describe('private clarification panel',()=>{
-  it('opens the outstanding question on the last page and focuses its reply',async()=>{
+  it('opens and keeps the latest question visible when the report summary is stale',async()=>{
     const old={...entry,reply:'Earlier answer',repliedAt:'2026-11-24T12:01:00Z'}
-    const get=vi.spyOn(api,'clarifications').mockResolvedValueOnce(history([old],false,0,false)).mockResolvedValue(history([{...entry,id:'pending',canReply:true}],false,1))
-    render(<ClarificationPanel challengeId="c1" replyPending/>)
+    const pending={...entry,id:'pending',canReply:true}
+    const answered={...pending,reply:'The north tap',repliedAt:'2026-11-24T12:02:00Z',canReply:false}
+    const get=vi.spyOn(api,'clarifications').mockImplementation(async (_id,page)=>page===1 ? history([pending],false,1) : history([old],false,0,false))
+    vi.spyOn(api,'replyClarification').mockImplementation(async()=>{
+      get.mockImplementation(async (_id,page)=>page===1 ? history([answered],false,1) : history([old],false,0,false))
+      return answered
+    })
+    render(<ClarificationPanel challengeId="c1" status="SUBMITTED"/>)
     fireEvent.click(screen.getByRole('button',{name:'Open private clarification'}))
     const input=await screen.findByLabelText('Clarification reply')
     expect(input).toBe(document.activeElement)
     expect(get).toHaveBeenNthCalledWith(2,'c1',1)
     expect(screen.getByRole('button',{name:'Previous questions'})).toHaveProperty('disabled',false)
+    fireEvent.click(screen.getByRole('button',{name:'Previous questions'}))
+    await screen.findByText('Reply: Earlier answer')
+    fireEvent.click(screen.getByRole('button',{name:'Reload private clarifications'}))
+    await screen.findByLabelText('Clarification reply')
+    write('Clarification reply','The north tap')
+    fireEvent.click(screen.getByRole('button',{name:'Send clarification reply'}))
+    await screen.findByText('Reply: The north tap')
   })
   it('loads on demand and saves a trimmed question before refreshing the parent',async()=>{
     const {get,changed}=await show()
@@ -73,13 +86,22 @@ describe('private clarification panel',()=>{
   })
   it('paginates private history and allows a follow-up without discarding the earlier answer',async()=>{
     const answer={...entry,reply:'The north tap',repliedAt:'2026-11-24T12:01:00Z'}
-    const {get}=await show(history([answer],true,0,false))
-    get.mockResolvedValue(history([{...entry,id:'q2',question:'Follow-up question'}],false,1))
-    fireEvent.click(screen.getByRole('button',{name:'Next questions'}))
-    await screen.findByText('Question: Follow-up question');expect(get).toHaveBeenLastCalledWith('c1',1)
-    get.mockResolvedValue(history([answer],true,0,false))
+    const followUp={...answer,id:'q2',question:'Follow-up question',reply:'Next to the school'}
+    const get=vi.spyOn(api,'clarifications').mockImplementation(async (_id,page)=>page===1 ? history([followUp],true,1) : history([answer],true,0,false))
+    render(<ClarificationPanel challengeId="c1" status="SUBMITTED"/>)
+    fireEvent.click(screen.getByRole('button',{name:'Open private clarification'}))
+    await screen.findByText('Question: Follow-up question')
     fireEvent.click(screen.getByRole('button',{name:'Previous questions'}))
     await screen.findByText('Reply: The north tap');expect(screen.getByLabelText('Clarification question')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button',{name:'Next questions'}))
+    await screen.findByText('Question: Follow-up question');expect(get).toHaveBeenLastCalledWith('c1',1)
+  })
+  it('explains why the message box is unavailable after validation',async()=>{
+    vi.spyOn(api,'clarifications').mockResolvedValue(history([entry],false))
+    render(<ClarificationPanel challengeId="c1" status="VALIDATED"/>)
+    fireEvent.click(screen.getByRole('button',{name:'Open private clarification'}))
+    await screen.findByText('Private clarification is read-only after the report leaves Submitted status.')
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
   it('renders read-only historical text safely',async()=>{
     const text='<img src=x onerror=alert(1)>'

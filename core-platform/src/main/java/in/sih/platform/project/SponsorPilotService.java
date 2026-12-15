@@ -1,5 +1,7 @@
 package in.sih.platform.project;
 
+import in.sih.platform.config.ListOrder;
+
 import com.fasterxml.jackson.annotation.JsonFormat;
 import in.sih.platform.challenge.*;
 import in.sih.platform.notification.NotificationService;
@@ -47,8 +49,8 @@ public class SponsorPilotService {
         }
     }
     @Transactional(readOnly=true)
-    public Page<View> inbox(User actor,int page,int size) {
-        var paging=CollaborationService.paging(page,size);
+    public Page<View> inbox(User actor,int page,int size,ListOrder sort) {
+        var paging=CollaborationService.paging(page,size,sort.byTitleOrDate());
         return challenges.findAll((root,query,b) -> {
             var pilot=root.join("sponsorPilot");
             return switch(actor.getRole()) {

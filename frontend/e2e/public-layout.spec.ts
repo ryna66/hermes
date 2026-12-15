@@ -40,6 +40,18 @@ for (const width of [1280, 320]) test(`public discovery and recovery at ${width}
   await page.getByRole('button',{name:'Next',exact:true}).click()
   await expect(page).toHaveURL(/status=VALIDATED&page=1$/)
   await expect(page.getByRole('button',{name:'Next',exact:true})).toBeDisabled()
+  await page.getByRole('combobox',{name:'Sort by',exact:true}).selectOption('TITLE')
+  const sortedRequest = page.waitForRequest(request => {
+    const url = new URL(request.url())
+    return url.pathname === '/api/challenges' && url.searchParams.get('sort') === 'TITLE' &&
+      url.searchParams.get('district') === 'Gumla' && url.searchParams.get('page') === '0'
+  })
+  await page.getByRole('button',{name:'Apply filters'}).click()
+  await sortedRequest
+  await expect(page).toHaveURL(/status=VALIDATED&sort=TITLE$/)
+  await expect(page.getByRole('button',{name:'Previous',exact:true})).toBeDisabled()
+  await page.goBack()
+  await expect(page.getByRole('combobox',{name:'Sort by',exact:true})).toHaveValue('NEWEST')
   await page.goBack()
   await expect(page.getByLabel('District',{exact:true})).toHaveValue('Gumla')
   await expect(page.getByRole('button',{name:'Previous',exact:true})).toBeDisabled()

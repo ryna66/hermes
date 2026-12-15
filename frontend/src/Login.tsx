@@ -18,7 +18,6 @@ const landingPage: Record<Role, string> = {
 export default function Login() {
   const auth = useAuth()
   const location = useLocation()
-  const [phoneSignIn, setPhoneSignIn] = useState(false)
   if (auth.loading) return <Loading/>
   if (auth.user) {
     const returnToReport = auth.user.role === 'CITIZEN' && location.state?.returnTo === '/submit'
@@ -27,8 +26,7 @@ export default function Login() {
   return <div className="citizen-access">
     {location.state?.returnTo === '/submit' && <p>Sign in with a citizen account to report a problem. You will return to the report form.</p>}
     {!EMAIL_AUTH_ENABLED ? <PhoneLogin/> : <><h1>Login</h1>
-      {phoneSignIn ? <PhoneLogin embedded/> : <EmailLogin/>}
-      <button onClick={() => setPhoneSignIn(value => !value)}>{phoneSignIn ? 'Use email sign-in' : 'Use existing phone account'}</button>
+      <EmailLogin phoneForm={<PhoneLogin embedded/>}/>
     </>}
   </div>
 }

@@ -71,7 +71,7 @@ describe('industry pages',() => {
     show(<GovernmentAnalytics/>,'GOVERNMENT','/government')
     const link=await screen.findByRole('link',{name:'Recurring leak'});expect(link.getAttribute('href')).toBe('/challenges/c1')
     queue.mockResolvedValueOnce({...page([{id:'f2',challengeId:'c2',title:'Broken again',district:'Ranchi',reportedAt:'2026-11-25T12:01:00Z'}]),number:1})
-    fireEvent.click(screen.getByRole('button',{name:'Next pending reports'}));await screen.findByRole('link',{name:'Broken again'});expect(queue).toHaveBeenLastCalledWith(1)
+    fireEvent.click(screen.getByRole('button',{name:'Next pending reports'}));await screen.findByRole('link',{name:'Broken again'});expect(queue).toHaveBeenLastCalledWith(1,undefined)
     queue.mockResolvedValue({...page([]),number:1});fireEvent.click(screen.getByRole('button',{name:'Refresh issue reports'}))
     await screen.findByText('No issue reports awaiting review.');expect(screen.queryByRole('link',{name:'Broken again'})).toBeNull()
     expect(screen.getByText(/This lifecycle count can include later citizen concerns/)).toBeTruthy()
@@ -139,7 +139,7 @@ describe('government analytics',() => {
   it('retries analytics failures and resolves project drill-down links',async() => {
     const analytics=vi.spyOn(api,'analytics').mockRejectedValueOnce(new ApiError(503,{message:'Analytics unavailable'})).mockResolvedValue(empty);const lookup=vi.mocked(api.governmentProjects).mockResolvedValueOnce(page([],false)).mockResolvedValue(page([project]));show(<GovernmentAnalytics/>,'GOVERNMENT','/government')
     await screen.findByText('Analytics unavailable');fireEvent.click(screen.getByText('Refresh analytics'));await screen.findByRole('table',{name:'Report totals and outcomes'});expect(analytics).toHaveBeenCalledTimes(2)
-    fireEvent.click(screen.getByRole('button',{name:'Next projects'}));expect((await screen.findByRole('link',{name:'Open Water project'})).getAttribute('href')).toBe('/projects/p1');expect(lookup).toHaveBeenCalledWith(1)
+    fireEvent.click(screen.getByRole('button',{name:'Next projects'}));expect((await screen.findByRole('link',{name:'Open Water project'})).getAttribute('href')).toBe('/projects/p1');expect(lookup).toHaveBeenCalledWith(1,undefined)
   })
   it.each(['PILOT','DEPLOYED','IMPACT_EVALUATED'] as Status[])('runs only the allowed %s action from a project page',async target => {
     const load=vi.spyOn(api,'project').mockResolvedValue({...project,status:'PROTOTYPE',proposalText:'Research proposal'});const challenge=vi.spyOn(api,'challenge').mockResolvedValue({...detail,allowedTransitions:[target]});const transition=vi.spyOn(api,'transition').mockResolvedValue({...detail,status:target})
@@ -163,7 +163,7 @@ describe('19a error and null contracts',()=>{
   })
   it('renders empty discovery and own pledge pages',async()=>{
     vi.spyOn(api,'industryProjects').mockResolvedValue(page([]));vi.spyOn(api,'industryPledges').mockResolvedValue(page([]))
-    show(<IndustryDashboard/>);await screen.findByText('No pledges have been recorded.');expect(screen.getAllByText('No projects on this page.')).toHaveLength(2)
+    show(<IndustryDashboard/>);await screen.findByText('No pledges have been recorded.');expect(screen.getByText('No projects on this page.')).toBeTruthy()
   })
   it('renders a project with nullable proposal, impact, team and milestone outcome/completion',async()=>{
     vi.spyOn(api,'project').mockResolvedValue({...project,proposalText:null,impactSummary:null,team:null,milestones:[{...project.milestones[0],status:'PENDING',outcome:null,completedAt:null}]})

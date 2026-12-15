@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { api } from './api'
 import { useAuth } from './auth-context'
@@ -7,7 +7,8 @@ import { ErrorDisplay, Loading } from './components'
 import type { EmailCode, PartnerInput, PartnerStatus } from './types'
 
 const choices = {
-  login: 'Sign in',
+  login: 'Sign in with email',
+  phone: 'Sign in with phone',
   register: 'Create a citizen account',
   apply: 'Apply for university or industry access',
   status: 'Check application status',
@@ -23,14 +24,14 @@ function referenceCode() {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 }
 
-export function EmailLogin() {
+export function EmailLogin({phoneForm}: {phoneForm: ReactNode}) {
   const [mode, setMode] = useState<Mode>('login')
-  return <><nav aria-label="Email access">
-    {Object.entries(choices).map(([id, label]) => <button key={id} aria-pressed={mode === id} onClick={() => setMode(id as Mode)}>{label}</button>)}
-  </nav><EmailAccessForm key={mode} mode={mode}/></>
+  return <><nav aria-label="Account access">
+    {Object.entries(choices).map(([id, label]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id as Mode)}>{label}</button>)}
+  </nav>{mode === 'phone' ? phoneForm : <EmailAccessForm key={mode} mode={mode}/>}</>
 }
 
-function EmailAccessForm({mode}: {mode: Mode}) {
+function EmailAccessForm({mode}: {mode: Exclude<Mode, 'phone'>}) {
   const auth = useAuth()
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)

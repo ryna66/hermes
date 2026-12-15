@@ -17,11 +17,11 @@ page-route fallback; production static hosting must also serve index.html for pa
 Login requests an OTP, then verifies it. Citizen registration also requests an OTP.
 In dev, read the OTP in the core service console. Tokens and their backend expiry
 are kept in sessionStorage; reload fetches `/api/users/me` to discover the role.
-Expiry and HTTP 401 clear authentication. No role is trusted from browser storage.
+The session ends when its token expires or the API returns HTTP 401 for the current token. A delayed response to an earlier login leaves the current session active.
 
 With both email mode flags enabled, `/login` offers citizen registration, email sign-in, password recovery, partner applications and private application status. `/admin/accounts` reviews applications using the organization directory. Activation and reset clear the emailed link fragment before posting the token. An existing citizen or partner can use **Link email** after a fresh phone sign-in. [Email setup](../README.md#email-sign-in-and-partner-approval)
 
-Entering through `/submit` explains the citizen sign-in requirement and returns the citizen to that form after either configured sign-in flow. Other roles keep their own landing page. Email mode retains the existing-phone sign-in path for legacy accounts and reviewers while omitting phone registration; disabled email mode shows only the phone flow.
+Entering through `/submit` explains the citizen sign-in requirement and returns the citizen to that form after either configured sign-in flow. Other roles keep their own landing page. With email mode enabled, the same account-access menu offers **Sign in with email**, **Sign in with phone** and **Apply for university or industry access**. Existing phone accounts use OTP. New citizens register by email, and University and Industry applicants use their work email.
 
 Login/register, landing, explorer and challenge
 detail, citizen submission, my challenges, notifications, admin, university, industry and government pages are implemented. Navigation shows public and permitted
@@ -53,6 +53,8 @@ anonymous and loading cases.
 ## Public pages
 
 The shared header links to the home page and provides keyboard users a skip link. Signed-in users can open notifications and see their unread count. Public lists label district, category and status. **Retry loading reports** preserves the applied filters.
+
+Use **Sort by** on public reports, My challenges, notifications, admin queues and applications, the university inbox, sponsor pilots, industry lists and government work queues. The API orders the entire filtered list, and selecting a different order returns to page one. Date options follow the date of each record. Title or applicant-name order is available where labelled. The explorer keeps the selected order in the URL. Private and lifecycle histories remain chronological.
 
 The landing page requests the five most recent public reports (backend sorts by
 createdAt descending). Explorer filters and page are stored in the URL; applying
@@ -96,7 +98,7 @@ refresh the shared unread badge.
 
 ## Admin pages
 
-Each queue entry shows why it needs review. Duplicate review identifies the report being merged, shows candidate similarity and distance, and names the selected original on the merge button. Failed actions retain the moderator’s input. After a successful action, the queue refreshes and offers a separate retry if loading fails.
+Each queue entry shows why it needs review. Admins can compare duplicates from the queue or from an eligible report’s detail page. Compare the newer report against earlier submissions using the candidate IDs, similarity and distance. Merging from detail opens the retained original. On report detail, the submitting citizen and admins can also open the private photo attachment.
 
 `/admin/validation` and `/admin/allocation` provide paginated moderation, allocation
 and overdue queue choices, with the selected queue in the URL. Each report shows its
@@ -114,23 +116,22 @@ queue, returning to a previous page if the current page becomes empty.
 
 ## University pages
 
-The inbox shows the assignment response, lifecycle state and response deadline. Before the university accepts a partial sponsor offer, it can compare the estimate, offer and revised scope. In the project workspace, if the list fails to reload after a milestone saves, reload it before adding another milestone.
+The inbox shows the assignment response, lifecycle state and response deadline. When a workspace exists for the signed-in university, **Open project workspace** appears near the report title in both the inbox and report detail. The seeded University 1 account can use **Households need guidance on separating organic waste** to try the workspace directly. Faculty can be ordered by name, and workspace milestones can be ordered by title or due date. Before the university accepts a partial sponsor offer, it can compare the estimate, offer and revised scope. In the project workspace, if the list fails to reload after a milestone saves, reload it before adding another milestone.
 
-`/university/inbox` provides paginated assignments with All, PENDING, ACCEPTED and
-DECLINED filters, response deadlines and an overdue marker. Pending assignments
+`/university/inbox` opens on All assignments and offers Pending, Accepted and
+Declined filters, response deadlines and an overdue marker. Pending assignments
 can be accepted or declined with a nonblank reason; overdue response controls are
 disabled. Accepted assignments without a project expose the proposal editor,
 generate-draft button and project creation. Generated and template-fallback results
 always carry a DRAFT notice requiring team review, regardless of the API draft flag.
 Draft failures preserve typed text; successful creation opens the project workspace.
 
-`/universities/:id/departments` publicly groups faculty by department and displays
-IDs for team selection. UNIVERSITY users can replace a department's faculty, add
+`/universities/:id/departments` publicly groups faculty by department. UNIVERSITY users can replace a department's faculty, add
 profiles and remove unreferenced profiles. The inbox links to the university identified by `organizationId` in `/api/users/me`. Only its own department page loads private faculty fields from `/api/university/departments` and enables editing. Saving replaces the complete department list and preserves profile IDs. A 409 for referenced faculty retains the edits.
 
 `/projects/:id` shows project/proposal/team details and milestone progress/outcomes.
-University readers can edit the proposal and impact summary, replace team members
-using faculty IDs and LEAD/MEMBER roles, and add/update milestones. COMPLETED
+The owning university can edit the proposal and impact summary, select team members
+by name and department, set Lead or Member roles, and add or update milestones. COMPLETED
 milestones require an outcome. Other reader roles see details without university
 editors. Lifecycle buttons use the challenge's allowedTransitions and the existing
 shared action form; successful transitions refresh the project and allowlist.
@@ -142,10 +143,7 @@ The proposal draft endpoint accepts an accepted assignment or an existing projec
 ## Industry and government pages
 
 `/industry` paginates support-facing project discovery and the signed-in industry's
-own organization pledges independently. Discovery divides the current result page
-into projects awaiting their first pledge (PROPOSAL_CREATED) and projects already
-supported by industry (INDUSTRY_CONNECTED and later states); both groups can receive
-support. The organization's commitments appear first as divided rows, each with a
+own organization pledges independently. Discovery shows the selected sort across all results and labels each project as awaiting its first pledge or already supported. Both can receive support. The organization's commitments appear first as divided rows, each with a
 project link, an aligned promised/delivered/received table and its delivery action.
 Discovery and sponsor pilots follow.
 Project links open `/projects/:id`, showing the industry-facing ID, university,
@@ -225,8 +223,8 @@ and identical description, at nearby coordinates entered through the UI. It
 finds that run's title across paginated lists and uses the submission links to
 distinguish the duplicate from the original. It merges into the original,
 checks 10 affected people, selects University 1 regardless of rank, reviews and
-saves a DRAFT proposal, builds a two-faculty team using IDs from the department
-page, completes a prototype milestone, pledges INR 50,000, moves to PROTOTYPE
+saves a DRAFT proposal, builds a two-faculty team by name in the project workspace,
+completes a prototype milestone, pledges INR 50,000, moves to PROTOTYPE
 (the prerequisite for PILOT), approves PILOT with a reason, and checks all eight
 lifecycle events in order. Acceptance changes the assignment response without
 adding a lifecycle event. `permissions.spec.ts` checks wrong-role/anonymous
@@ -252,18 +250,13 @@ database writes outside the UI, or fixed OTPs.
 
 #### Local email browser journey
 
-For synthetic mail only, run a loopback capture with Python 3.11 and a private log. Start the dev core with `EMAIL_AUTH_ENABLED=true`, `EMAIL_FROM=pilot@example.invalid`, `EMAIL_SMTP_HOST=127.0.0.1`, `EMAIL_SMTP_PORT=8025`, `EMAIL_SMTP_AUTH=false`, `EMAIL_SMTP_STARTTLS=false` and `EMAIL_PUBLIC_ORIGIN=http://localhost:5173`. Start Vite with `VITE_EMAIL_AUTH_ENABLED=true`.
+Start the [local email launcher](../README.md#local-email-launcher) and use the private log directory it prints. Then run this from `frontend/` with the printed log directory in `log_dir`:
 
 ```sh
-umask 077
-python3.11 -u -m smtpd -n -c DebuggingServer 127.0.0.1:8025 > /tmp/sih-test-mail.log
+E2E_BASE_URL=http://localhost:5174 SIH_CORE_LOG="$log_dir/core.log" SIH_TEST_MAIL_LOG="$log_dir/mail.log" npm run e2e:email
 ```
 
-From `frontend/`, use the dev core log and the capture log. Keep the default disabled email mode for the existing phone-based browser journeys.
-
-```sh
-SIH_CORE_LOG=/tmp/sih-core.log SIH_TEST_MAIL_LOG=/tmp/sih-test-mail.log npm run e2e:email
-```
+Use the phone-only startup commands in the root README for the existing phone-based browser journeys.
 
 Offline checks remain separate:
 

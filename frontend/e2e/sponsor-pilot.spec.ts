@@ -53,10 +53,6 @@ test('sponsor-backed project: pledge fulfillment, deployment and citizen follow-
   await page.goto('/university/inbox')
   const assignment=await findReport(page,title,path,'inbox')
   await assignment.getByRole('button',{name:'Accept assignment'}).click()
-  const acceptedLoad=page.waitForResponse(response=>response.url().includes('/api/university/inbox?') && new URL(response.url()).searchParams.get('assignmentResponse')==='ACCEPTED')
-  await page.getByRole('combobox',{name:'Assignment response'}).selectOption('ACCEPTED')
-  await acceptedLoad
-  await expect(page.getByRole('main').locator('dd').filter({hasText:/^Pending$/})).toHaveCount(0)
   const accepted=await findReport(page,title,path,'inbox')
   await accepted.locator('input[name="title"]').fill(title)
   await accepted.locator('input[name="teamName"]').fill('Water systems')
@@ -123,11 +119,12 @@ test('sponsor-backed project: pledge fulfillment, deployment and citizen follow-
   await login(page,'GOVERNMENT')
   await page.goto('/government')
   const queue=page.getByRole('region',{name:'Pending issue reports',exact:true})
+  const next=queue.getByRole('button',{name:'Next pending reports'})
+  await expect(next).toBeVisible()
   while(!await queue.getByRole('link',{name:title,exact:true}).count()) {
-    const next=queue.getByRole('button',{name:'Next pending reports'})
     await expect(next).toBeEnabled()
     await next.click()
-    await expect(queue.getByRole('button',{name:'Next pending reports'})).toBeVisible()
+    await expect(next).toBeVisible()
   }
   await queue.getByRole('link',{name:title,exact:true}).click()
   await page.getByRole('button',{name:'Open issue follow-up'}).click()

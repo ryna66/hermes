@@ -18,3 +18,4 @@ const actionLabels: Record<Status, string> = {
 export function transitionLabel(target: Status, current: Status) {
   return target === 'CATEGORIZED' && current === 'ASSIGNED' ? 'Recall assignment' : actionLabels[target]
 }
+export const uuidPattern = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'

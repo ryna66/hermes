@@ -1,21 +1,45 @@
 import ClarificationPanel from './ClarificationPanel'
+import DuplicateReview from './DuplicateReview'
 import ChallengeFollowUps from './ChallengeFollowUps'
 import NextAction from './NextAction'
 import TranscriptEditor from './TranscriptEditor'
 import ChallengeDescription from './ChallengeDescription'
 import PublicationPanel from './PublicationPanel'
+import { ProposalEditor } from './ProposalEditor'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from './api'
 import { useAuth } from './auth-context'
 import { ErrorDisplay, Loading } from './components'
 import type { Detail, Status, Category, Support, OwnChallenge } from './types'
 import { categories, categoryLabels, statusLabels, transitionLabel } from './challenge-options'
+function PrivatePhoto({id}: {id: string}) {
+  const [url, setUrl] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    let objectUrl = ''
+    api.photo(id).then(blob => {
+      if (active) { objectUrl = URL.createObjectURL(blob); setUrl(objectUrl) }
+    }).catch(err => { if (active) { setError(err); setOpen(false) } })
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [id, open])
+  return <section aria-label="Private photo">
+    <button type="button" onClick={() => {
+      setError(null); setUrl(''); setOpen(!open)
+    }}>{open ? 'Hide private photo' : 'View private photo'}</button>
+    {open && !url && <Loading/>}<ErrorDisplay error={error}/>
+    {url && <img className="report-photo" src={url} alt="Photo attached by the reporter"/>}
+  </section>
+}
 export function Timeline({events}: {events: Detail['timeline']}) {
-  return <section><h2>Lifecycle timeline</h2>{events.length ? <ol>{[...events].sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt)).map((e,i) => <li key={i}>{e.fromState ?? 'New report'} → {e.toState} — <time dateTime={e.createdAt}>{new Date(e.createdAt).toLocaleString()}</time></li>)}</ol> : <p>No lifecycle events.</p>}</section>
+  return <section className="report-timeline"><h2>Lifecycle timeline</h2>{events.length ? <ol>{[...events].sort((a,b) => Date.parse(a.createdAt)-Date.parse(b.createdAt)).map((e,i) => <li key={i}>{e.fromState ?? 'New report'} → {e.toState} — <time dateTime={e.createdAt}>{new Date(e.createdAt).toLocaleString()}</time></li>)}</ol> : <p>No lifecycle events.</p>}</section>
 }
 export function ActionForm({target, detail, done, cancel}: {target: Status; detail: Detail; done: () => Promise<void>; cancel: () => void}) {
+  const navigate = useNavigate()
   const [busy,setBusy] = useState(false); const [error,setError] = useState<unknown>(null)
   const [supportType,setSupportType] = useState<Support['supportType']>('FUNDING')
   const submissionKey=useRef(crypto.randomUUID())
@@ -26,7 +50,6 @@ export function ActionForm({target, detail, done, cancel}: {target: Status; deta
     setBusy(true); setError(null)
     try {
       if (target === 'ASSIGNED') await api.assign(detail.id,value('universityId'))
-      else if (target === 'PROPOSAL_CREATED') await api.createProject(detail.id,{title:value('title'),proposalText:value('proposalText'),teamName:value('teamName'), ...(detail.pilotProposal && {proposalMinutes:Number(value('minutes'))})})
       else if (target === 'INDUSTRY_CONNECTED') {
         if (!detail.projectId) throw new Error('No accessible project for this challenge.')
         if (!pledgeSaved) {
@@ -37,12 +60,12 @@ export function ActionForm({target, detail, done, cancel}: {target: Status; deta
       await done()
     } catch(e) {setError(e)} finally {setBusy(false)}
   }
+  if (target === 'PROPOSAL_CREATED') return <ProposalEditor challengeId={detail.id} pilot={detail.pilotProposal} cancel={cancel} created={project => navigate(`/projects/${project.id}`)}/>
   return <form onSubmit={submit}><h3>{transitionLabel(target, detail.status)}</h3><ErrorDisplay error={error}/>{pledgeSaved && <p role="status">Pledge recorded. Refresh the challenge status to continue.</p>}<fieldset disabled={busy || pledgeSaved}><legend>Action details</legend>
     {target === 'ASSIGNED' && <label>University ID <input name="universityId" required/></label>}
-    {target === 'PROPOSAL_CREATED' && <>{detail.pilotProposal && <label>Faculty minutes on detailed proposal <input name="minutes" type="number" min="0" required/></label>}<p>The university must have accepted the assignment before creating a proposal.</p><label>Project title <input name="title" required maxLength={255}/></label><label>Proposal <textarea name="proposalText" required/></label><label>Team name <input name="teamName" required maxLength={255}/></label></>}
     {target === 'INDUSTRY_CONNECTED' && <><label>Support type <select name="supportType" value={supportType} onChange={e => setSupportType(e.target.value as Support['supportType'])}>{['FUNDING','IN_KIND','MENTORSHIP','EQUIPMENT','PILOT_SITE'].map(t => <option key={t}>{t}</option>)}</select></label>{supportType === 'FUNDING' && <><label>Amount (required for funding) <input name="amount" required={supportType === 'FUNDING'} type="number" min="0.01" step="0.01"/></label><label>Currency (required for funding) <input name="currency" required={supportType === 'FUNDING'} pattern="[A-Z]{3}"/></label></>}{supportType!=='FUNDING' && <><label>Promised quantity <input name="quantity" type="number" min="0.01" step="0.01"/></label><label>Unit <input name="unit" maxLength={80}/></label></>}<label>Support description <textarea name="description" required/></label></>}
     {target === 'CATEGORIZED' && detail.status !== 'ASSIGNED' && <label>Category <select name="category" required defaultValue={detail.category ?? ''}><option value="">Choose a category</option>{categories.map(c => <option key={c}>{c}</option>)}</select></label>}
-    {!['ASSIGNED','PROPOSAL_CREATED','INDUSTRY_CONNECTED'].includes(target) && <label>Reason{reasonRequired ? ' (required)' : ' (optional)'} <textarea name="reason" required={reasonRequired}/></label>}
+    {!['ASSIGNED','INDUSTRY_CONNECTED'].includes(target) && <label>Reason{reasonRequired ? ' (required)' : ' (optional)'} <textarea name="reason" required={reasonRequired}/></label>}
     {target === 'IMPACT_EVALUATED' && <label>Impact summary <textarea name="impactSummary" required/></label>}
     {target === 'PROTOTYPE' && <p>A completed project milestone with prototype evidence must already exist.</p>}
     <button type="submit">Submit action</button><button type="button" onClick={cancel}>Cancel</button></fieldset>{pledgeSaved && <button type="button" onClick={() => void done().catch(setError)}>Refresh status</button>}{busy && <Loading/>}</form>
@@ -60,6 +83,7 @@ async function ownChallenge(id: string): Promise<OwnChallenge | null> {
   }
 }
 function DetailContent({id}: {id: string}) {
+  const navigate = useNavigate()
   const {user,loading:authLoading} = useAuth(); const [detail,setDetail] = useState<Detail | null>(null); const [error,setError] = useState<unknown>(null)
   const [ownReport,setOwnReport] = useState<OwnChallenge | null>(null); const [ownershipError,setOwnershipError] = useState<unknown>(null); const [target,setTarget] = useState<Status | null>(null); const [busy,setBusy] = useState(false)
   const owned = ownReport !== null
@@ -85,16 +109,24 @@ function DetailContent({id}: {id: string}) {
     } catch (e) {setError(e)} finally {setBusy(false)}
   }
   return <div className="citizen-content"><ErrorDisplay error={error}/>{!detail ? error ? <button onClick={() => {setError(null);setReload(n => n+1)}}>Retry</button> : <Loading/> : <><h1>{detail.title}</h1>
+    {user?.role === 'UNIVERSITY' && detail.projectId && <Link className="workspace-link" to={`/projects/${detail.projectId}`}>Open project workspace</Link>}
     <dl className="report-meta"><div><dt>Status</dt><dd>{statusLabels[detail.status]}</dd></div></dl>
     <NextAction action={ownReport?.nextAction ?? detail.nextAction}/>
+    {user?.role === 'ADMIN' && !detail.pilotProposal && detail.nextAction?.responsibleRole === 'ADMIN' &&
+      ['SUBMITTED','VALIDATED','CATEGORIZED'].includes(detail.status) &&
+      <DuplicateReview report={detail} onMerge={async originalId => {
+        await api.merge(id, originalId)
+        navigate(`/challenges/${encodeURIComponent(originalId)}`, {replace:true})
+      }}/>}
     <ErrorDisplay error={ownershipError}/>
     {ownReport?.clarificationPending && <p><strong>Reply needed: private clarification.</strong></p>}
-    {(owned || user?.role === 'ADMIN') && <ClarificationPanel challengeId={detail.id} changed={refresh} replyPending={ownReport?.clarificationPending}/>}
+    {(owned || user?.role === 'ADMIN') && <ClarificationPanel challengeId={detail.id} status={detail.status} changed={refresh}/>}
     {ownReport?.followUpPending && <p>Issue report awaiting government review.</p>}
     {((owned && user?.role==='CITIZEN' && ['DEPLOYED','IMPACT_EVALUATED'].includes(detail.status)) || user?.role==='ADMIN' || user?.role==='GOVERNMENT') && <ChallengeFollowUps challengeId={detail.id}/>}
     {owned && user?.role === 'CITIZEN' && ['DEPLOYED','IMPACT_EVALUATED'].includes(detail.status) && !detail.fixedConfirmedAt && <button disabled={busy} onClick={() => void confirm()}>Confirm fixed</button>}
-    <section><h2>Actions</h2>{detail.allowedTransitions.map(t => <button key={t} disabled={!!target || busy} onClick={() => setTarget(t)}>{transitionLabel(t, detail.status)}</button>)}{!detail.allowedTransitions.length && <p>No lifecycle actions available.</p>}{target && detail.allowedTransitions.includes(target) && <ActionForm key={target} target={target} detail={detail} done={refresh} cancel={() => setTarget(null)}/>}</section>
+    <section><h2>Actions</h2>{detail.allowedTransitions.map(t => <button key={t} hidden={t==='PROPOSAL_CREATED' && t===target} disabled={!!target || busy} onClick={() => setTarget(t)}>{transitionLabel(t, detail.status)}</button>)}{!detail.allowedTransitions.length && <p>No lifecycle actions available.</p>}{target && detail.allowedTransitions.includes(target) && <ActionForm key={target} target={target} detail={detail} done={refresh} cancel={() => setTarget(null)}/>}</section>
     <section className="report-description" aria-label="Report details"><h2>Report details</h2><ChallengeDescription challenge={detail}/>
+    {detail.hasPhoto && (owned || user?.role === 'ADMIN') && <PrivatePhoto id={detail.id}/>}
     {detail.publication && <section aria-label="Public visibility"><h2>Public visibility</h2>
       <p>{detail.publicReport ? `Visitors see the report and its district (${detail.district}).` : 'This report is currently private.'}</p>
       {detail.hasAudio && <p role="status">{detail.publicAudio ? 'The recording is public.' : detail.publication.audioHidden || detail.publication.reportHidden
@@ -108,7 +140,7 @@ function DetailContent({id}: {id: string}) {
     {detail.publication && (owned || user?.role === 'ADMIN') && <PublicationPanel id={id} moderator={user?.role === 'ADMIN'} changed={user?.role === 'ADMIN' ? refresh : undefined}/>}
     <dl><dt>Category</dt><dd>{detail.category ? categoryLabels[detail.category] : 'Uncategorized'}</dd>{detail.district && <><dt>District</dt><dd>{detail.district}</dd></>}
       {detail.latitude != null && detail.longitude != null && <><dt>Private coordinates</dt><dd>{detail.latitude}, {detail.longitude}</dd></>}
-      <dt>Affected people</dt><dd>{detail.affectedPeople}</dd><dt>Submitted</dt><dd><time dateTime={detail.createdAt}>{new Date(detail.createdAt).toLocaleString()}</time></dd>{detail.publication && <><dt>Photo attached</dt><dd>{detail.hasPhoto ? 'Yes' : 'No'}</dd></>}<dt>AI status</dt><dd>{detail.aiStatus}</dd><dt>Citizen confirmation</dt><dd>{detail.fixedConfirmedAt ? new Date(detail.fixedConfirmedAt).toLocaleString() : 'Not confirmed'}</dd></dl>{detail.projectId && <Link to={`/projects/${detail.projectId}`}>Open project</Link>}
+      <dt>Affected people</dt><dd>{detail.affectedPeople}</dd><dt>Submitted</dt><dd><time dateTime={detail.createdAt}>{new Date(detail.createdAt).toLocaleString()}</time></dd>{detail.publication && <><dt>Photo attached</dt><dd>{detail.hasPhoto ? 'Yes' : 'No'}</dd></>}<dt>AI status</dt><dd>{detail.aiStatus}</dd><dt>Citizen confirmation</dt><dd>{detail.fixedConfirmedAt ? new Date(detail.fixedConfirmedAt).toLocaleString() : 'Not confirmed'}</dd></dl>{user?.role !== 'UNIVERSITY' && detail.projectId && <Link to={`/projects/${detail.projectId}`}>Open project</Link>}
     {detail.fixedConfirmedAt && <p>The citizen confirmation records an earlier observation; later concerns may be reported privately.</p>}</section>
     <Timeline events={detail.timeline}/>{busy && <Loading/>}</>}</div>
 }

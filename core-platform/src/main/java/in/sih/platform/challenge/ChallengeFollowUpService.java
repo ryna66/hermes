@@ -1,5 +1,7 @@
 package in.sih.platform.challenge;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.notification.NotificationService;
 import in.sih.platform.user.*;
 import in.sih.platform.workflow.WorkflowService;
@@ -43,9 +45,9 @@ public class ChallengeFollowUpService {
         String result=value==null ? "" : value.strip();
         require(!result.isEmpty() && result.length()<=5000,"Enter 1 to 5000 characters");return result;
     }
-    private static Pageable paging(int page,int size) {
+    private static Pageable paging(int page,int size,ListOrder sort) {
         require(page>=0 && size>=1 && size<=100,"Page must be nonnegative and size between 1 and 100");
-        return PageRequest.of(page,size,Sort.by("createdAt").and(Sort.by("id")));
+        return PageRequest.of(page,size,sort.byDate());
     }
     private static Entry view(ChallengeFollowUp f,User actor) {
         return new Entry(f.getId(),f.explanation,f.getCreatedAt(),f.reviewNote,f.reviewedAt,
@@ -54,14 +56,18 @@ public class ChallengeFollowUpService {
     @Transactional(readOnly=true)
     public History history(UUID id,UUID actorId,int page,int size) {
         User actor=intake.actor(actorId);Challenge c=workflow.requireChallenge(id);readable(c,actor);
-        Pageable request=paging(page,size);
+        Pageable request=paging(page,size,ListOrder.OLDEST);
         return new History(owner(c,actor) && eligible(c) && !followUps.existsByChallengeIdAndReviewedAtIsNull(id),
                 followUps.findByChallengeId(id,request).map(f->view(f,actor)));
     }
     @Transactional(readOnly=true)
     public Page<Pending> pending(UUID actorId,int page,int size) {
+        return pending(actorId,page,size,ListOrder.OLDEST);
+    }
+    @Transactional(readOnly=true)
+    public Page<Pending> pending(UUID actorId,int page,int size,ListOrder sort) {
         requireRole(intake.actor(actorId),Role.GOVERNMENT);
-        return followUps.pending(paging(page,size)).map(f->
+        return followUps.pending(paging(page,size,sort)).map(f->
                 new Pending(f.getId(),f.getChallengeId(),f.getTitle(),f.getDistrict(),f.getCreatedAt()));
     }
     public Submission report(UUID id,UUID actorId,String explanation,UUID key) {

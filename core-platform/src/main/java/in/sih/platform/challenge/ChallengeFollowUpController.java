@@ -1,5 +1,7 @@
 package in.sih.platform.challenge;
 
+import in.sih.platform.config.ListOrder;
+
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.http.*;
@@ -21,8 +23,8 @@ public class ChallengeFollowUpController {
     }
     @GetMapping("/api/government/follow-ups") @PreAuthorize("hasRole('GOVERNMENT')")
     public Page<ChallengeFollowUpService.Pending> pending(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return service.pending(UUID.fromString(jwt.getSubject()),page,size);
+            @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size, @RequestParam(defaultValue="OLDEST") ListOrder sort) {
+        return service.pending(UUID.fromString(jwt.getSubject()),page,size,sort);
     }
     @PostMapping("/api/challenges/{id}/follow-ups") @PreAuthorize("hasRole('CITIZEN')")
     public ResponseEntity<ChallengeFollowUpService.Entry> report(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt,@RequestBody Report input) {

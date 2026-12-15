@@ -87,7 +87,7 @@ Mock mode requires no provider credentials. It uses deterministic classification
 
 ### 3. Start the backend
 
-In a second terminal at the repository root, start the backend with Java 21. This command uses development phone sign-in. For local email registration and sign-in, use the email setup below. [Local email setup](#email-sign-in-and-partner-approval)
+For one login page with phone OTP, email sign-in and University or Industry applications, use the [combined local launcher](#local-email-launcher). The backend and frontend commands in this section are for phone-only development.
 
 ```sh
 umask 077
@@ -240,20 +240,17 @@ For admin recovery, have a reachable administrator provision the approved replac
 
 Set `EMAIL_AUTH_ENABLED=true` for Spring and `VITE_EMAIL_AUTH_ENABLED=true` when building the frontend. Citizens can register by email. University and Industry applicants get a private status reference, and an admin verifies affiliation and selects the matching organization. An approved applicant can request a fresh activation link after a delivery failure. Citizens and approved partners set a password and then sign in with it and an emailed code. Resetting a password invalidates prior sessions and pending codes.
 
-Both flags default to disabled. For a local walkthrough, start the loopback SMTP capture on port 8025 in a separate terminal. Use the commands below in place of the phone-mode startup commands. Read activation links and codes in the private capture log. [Start the mail capture](frontend/README.md#local-email-browser-journey)
+#### Local email launcher
+
+After installing the frontend dependencies and selecting Java 21, run this from the repository root with Python 3.11 installed:
 
 ```sh
-# Backend terminal, from the repository root
-umask 077
-SPRING_PROFILES_ACTIVE=dev EMAIL_AUTH_ENABLED=true \
-  EMAIL_FROM=pilot@example.invalid EMAIL_PUBLIC_ORIGIN=http://localhost:5173 \
-  EMAIL_SMTP_HOST=127.0.0.1 EMAIL_SMTP_PORT=8025 EMAIL_SMTP_AUTH=false EMAIL_SMTP_STARTTLS=false \
-  mvn -f core-platform/pom.xml spring-boot:run 2>&1 | tee /tmp/sih-core.log
-
-# Frontend terminal, from the repository root
-cd frontend
-VITE_EMAIL_AUTH_ENABLED=true npm run dev -- --host localhost --port 5173 --strictPort
+./scripts/dev-email.sh
 ```
+
+Open [Email login](http://localhost:5174/login) and choose **Sign in with email**, **Sign in with phone**, or **Apply for university or industry access**. The launcher enables both flags and starts Vite, Spring with a fresh in-memory H2 database, and a loopback SMTP capture for synthetic addresses. It prints a private directory containing `mail.log` for activation links and sign-in codes and `core.log` for existing phone-account OTPs. The default ports are 5174, 8086 and 8026, so the phone-only stack can keep running on 5173 and 8080. Ctrl+C stops the email stack and clears its in-memory database.
+
+Use `SIH_EMAIL_FRONTEND_PORT`, `SIH_EMAIL_BACKEND_PORT` and `SIH_EMAIL_SMTP_PORT` if those ports are occupied. Outside the launcher, both email flags default to disabled.
 
 | Setting | Purpose |
 | --- | --- |
