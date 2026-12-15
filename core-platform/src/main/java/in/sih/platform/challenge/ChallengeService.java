@@ -1,5 +1,7 @@
 package in.sih.platform.challenge;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.user.*;
 import in.sih.platform.project.*;
 import in.sih.platform.workflow.*;
@@ -87,7 +89,7 @@ public class ChallengeService {
         });
     }
     @Transactional(readOnly = true)
-    public Page<View> explore(String district, Category category, boolean uncategorized, ChallengeStatus status, int page, int size) {
+    public Page<View> explore(String district, Category category, boolean uncategorized, ChallengeStatus status, int page, int size, ListOrder sort) {
         WorkflowService.require(page >= 0 && size >= 1 && size <= 100, "Page must be nonnegative and size between 1 and 100");
         Specification<Challenge> filter = (root, query, cb) -> cb.and(cb.isFalse(root.get("publicationHidden")),
                 cb.isNull(root.get("duplicateOf")), cb.not(root.get("status").in(Challenge.UNPUBLISHED_STATUSES)));
@@ -96,7 +98,7 @@ public class ChallengeService {
         if (uncategorized) filter = filter.and((r,q,cb) -> cb.isNull(r.get("category")));
         if (category != null) filter = filter.and((r, q, cb) -> cb.equal(r.get("category"), category));
         if (status != null) filter = filter.and((r, q, cb) -> cb.equal(r.get("status"), status));
-        return challenges.findAll(filter, PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id"))))
+        return challenges.findAll(filter, PageRequest.of(page, size, sort.byTitleOrDate()))
                 .map(c -> View.forReader(c, null));
     }
     @Transactional(readOnly = true)

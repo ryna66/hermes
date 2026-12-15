@@ -1,5 +1,7 @@
 package in.sih.platform.project;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.config.OperationalMetrics;
 import in.sih.platform.ai.*;
 import in.sih.platform.challenge.*;
@@ -120,9 +122,9 @@ public class CollaborationService {
     }
     public Project project(UUID id) { return projects.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Project not found")); }
     public record ProjectEntry(UUID id,String title,ChallengeStatus status) {}
-    public Page<ProjectEntry> directory(User actor,int page,int size) {
+    public Page<ProjectEntry> directory(User actor,int page,int size,ListOrder sort) {
         requireRole(actor,Role.GOVERNMENT);
-        return projects.findAll(paging(page,size)).map(p -> new ProjectEntry(p.getId(),p.getTitle(),p.getChallenge().getStatus()));
+        return projects.findAll(paging(page,size,sort.byTitleOrDate())).map(p -> new ProjectEntry(p.getId(),p.getTitle(),p.getChallenge().getStatus()));
     }
     public View read(UUID id,User u) {
         Project p=project(id);
@@ -201,21 +203,30 @@ public class CollaborationService {
         return new PledgeResult(supportView(s),false);
     }
     private static boolean equalNumber(BigDecimal a,BigDecimal b) { return a==null ? b==null : b!=null && a.compareTo(b)==0; }
-    public Page<SupportView> pledges(User u,int page,int size) { industry(u);var result=pledges.findByIndustryOrganizationId(u.getOrganization().getId(),paging(page,size));
+    public Page<SupportView> pledges(User u,int page,int size,ListOrder sort) { industry(u);var result=pledges.findByIndustryOrganizationId(u.getOrganization().getId(),paging(page,size,sort.byDate()));
         var totals=fulfillment.summaries(result.getContent());
         return result.map(p->supportView(p,totals.get(p.getId()))); }
     public Page<View> matched(User u,int page,int size) {
+        return matched(u,page,size,ListOrder.OLDEST);
+    }
+    public Page<View> matched(User u,int page,int size,ListOrder sort) {
         industry(u);
-        var paging=paging(page,size);
+        var paging=paging(page,size,sort.byTitleOrDate());
         Map<Project,List<Milestone>> progress=new LinkedHashMap<>();
-        for(var row:projects.supportPage(Project.SUPPORTABLE,size,paging.getOffset())) {
+        for(var row:projects.supportPage(Project.SUPPORTABLE,size,paging.getOffset(),sort == ListOrder.NEWEST,sort == ListOrder.TITLE)) {
             var list=progress.computeIfAbsent(row.getProject(),p->new ArrayList<>());
             if(row.getMilestone()!=null) list.add(row.getMilestone());
         }
         var rows=progress.entrySet().stream().map(e->supportFacing(e.getKey(),e.getValue())).toList();
         return new PageImpl<>(rows,paging,projects.countByChallengeStatusIn(Project.SUPPORTABLE));
     }
-    public static PageRequest paging(int page,int size) { require(page>=0 && size>0 && size<=100,"Invalid pagination");return PageRequest.of(page,size,Sort.by(Sort.Order.desc("createdAt"),Sort.Order.asc("id"))); }
+    public static PageRequest paging(int page,int size) {
+        return paging(page,size,ListOrder.NEWEST.byDate());
+    }
+    public static PageRequest paging(int page,int size,Sort sort) {
+        require(page>=0 && size>0 && size<=100,"Invalid pagination");
+        return PageRequest.of(page,size,sort);
+    }
     private void notify(Project p,String message) { notifications.notify(p.getChallenge(),null,null,message); }
     private SupportView supportView(Pledge p){return supportView(p,fulfillment.summaries(List.of(p)).get(p.getId()));}
     private SupportView supportView(Pledge p,FulfillmentService.Summary summary){return new SupportView(p.getId(),p.getProject().getId(),p.getIndustryOrganization().getId(),p.getSupportType(),p.getAmount(),p.getCurrency(),p.getDescription(),summary);}

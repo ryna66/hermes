@@ -64,6 +64,40 @@ class PlannedApiIntegrationTest {
         send(post(paths[3]),Role.ADMIN,Map.of("name","","phone","bad","role","ADMIN"),400);
         send(put(paths[4]),Role.UNIVERSITY,List.of(Map.of("name","","bio","","expertiseTags",List.of())),400);
     }
+    @Test void titleOrderIsAppliedBeforePaginationAcrossReportAndProjectLists() throws Exception {
+        var lists = List.of(
+                Map.entry("/api/challenges", Optional.<Role>empty()),
+                Map.entry("/api/users/me/challenges", Optional.of(Role.CITIZEN)),
+                Map.entry("/api/university/inbox", Optional.of(Role.UNIVERSITY)),
+                Map.entry("/api/industry/projects", Optional.of(Role.INDUSTRY)),
+                Map.entry("/api/government/projects", Optional.of(Role.GOVERNMENT)));
+        for (var list : lists) {
+            List<String> titles = new ArrayList<>();
+            var all = send(get(list.getKey() + "?size=100"), list.getValue().orElse(null), null, 200);
+            all.get("content").forEach(item -> titles.add(item.get("title").asText()));
+            titles.sort(String.CASE_INSENSITIVE_ORDER);
+            assertTrue(titles.size() >= 2, list.getKey());
+            for (int index = 0; index < 2; index++) {
+                var page = send(get(list.getKey() + "?sort=TITLE&size=1&page=" + index), list.getValue().orElse(null), null, 200);
+                assertEquals(titles.get(index), page.at("/content/0/title").asText(), list.getKey());
+                assertEquals(titles.size(), page.get("totalElements").asInt(), list.getKey());
+            }
+        }
+        send(get("/api/challenges?sort=description"), null, null, 400);
+        send(get("/api/notifications?sort=TITLE"), Role.CITIZEN, null, 400);
+    }
+
+    @Test void seededUniversityCanOpenTheWorkspaceFromItsReport() throws Exception {
+        var inbox = send(get("/api/university/inbox?assignmentResponse=ACCEPTED"), Role.UNIVERSITY, null, 200);
+        var demo = inbox.at("/content/0");
+        assertTrue(demo.path("projectId").isTextual());
+        String reportPath = "/api/challenges/" + demo.path("id").asText();
+        var report = send(get(reportPath), Role.UNIVERSITY, null, 200);
+        assertEquals(demo.path("projectId"), report.get("projectId"));
+        assertFalse(send(get(reportPath), null, null, 200).has("projectId"));
+        send(get("/api/projects/" + report.path("projectId").asText()), Role.UNIVERSITY, null, 200);
+    }
+
     @Test void transcriptionSuccessAndFallback() throws Exception {
         when(ai.transcribe(anyString(),anyString(),anyString())).thenReturn(new AiClient.Transcription("Water problem",.95));
         assertEquals("TRANSCRIBED",send(post("/api/challenges/transcription"),Role.CITIZEN,audio(),200).get("status").asText());

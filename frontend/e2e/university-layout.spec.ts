@@ -25,6 +25,7 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
     if(path==='/api/university/inbox'){
       const filter=url.searchParams.get('assignmentResponse')
       const rows=[{...assignment,assignmentResponse:accepted?'ACCEPTED':'PENDING'},{...assignment,id:'expired',title:'Expired inspection assignment',overdue:true,responseDeadline:'2026-12-01T00:00:00Z'}]
+      if (url.searchParams.get('sort') === 'TITLE') rows.sort((a, b) => a.title.localeCompare(b.title))
       return send(pageOf(rows.filter(row=>!filter || row.assignmentResponse===filter)))
     }
     if(path==='/api/organizations/university/departments')return send({Engineering:[{id:'faculty',name:'Dr Water',expertiseTags:['water'],bio:''}]})
@@ -37,7 +38,7 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
       if(method==='PATCH'){const input=route.request().postDataJSON();edits.push(input);if(input.proposalText)proposal=input.proposalText}
       return send(project())
     }
-    if(path==='/api/challenges/report')return send({...assignment,status:project().status,allowedTransitions:[],timeline:[],nextAction})
+    if(path==='/api/challenges/report')return send({...assignment,projectId:accepted && reader === 'UNIVERSITY' ? 'project' : null,status:project().status,allowedTransitions:[],timeline:[],nextAction})
     if(path==='/api/projects/project/team'){const input=route.request().postDataJSON();team={id:'team',...input};return send(project())}
     if(path==='/api/projects/project/milestones'){const input=route.request().postDataJSON();const entry={...input,id:'milestone',completedAt:null};milestones=[entry];return send(entry)}
     if(path==='/api/projects/project/pledges')return send(pageOf([{id:'pledge',projectId:'project',supportType:'FUNDING',description:'Water sensor support',unit:'INR',promised:'40000.00',delivered:'15000.00',received:receipts?'15000.00':'12000.00',remaining:'25000.00',awaitingReceipt:receipts?'0.00':'3000.00'}]))
@@ -50,6 +51,10 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
   await expect(assignments).toHaveCount(2)
   await expect(assignments.first().getByRole('heading',{level:2})).toHaveText(title)
   await expect(assignments.last().getByRole('button',{name:'Accept assignment'})).toBeDisabled()
+  await page.getByRole('combobox',{name:'Sort by',exact:true}).selectOption('TITLE')
+  await expect(assignments.first().getByRole('heading',{level:2})).toHaveText('Expired inspection assignment')
+  await page.getByRole('combobox',{name:'Sort by',exact:true}).selectOption('NEWEST')
+  await expect(assignments.first().getByRole('heading',{level:2})).toHaveText(title)
   await page.getByRole('button',{name:'View sponsor pilots'}).click()
   const funding=page.getByRole('region',{name:'Partial funding decision'})
   await expect(funding).toContainText('INR 50000.00');await expect(funding).toContainText('INR 40000.00')
@@ -64,6 +69,12 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
   await page.getByLabel('Project title',{exact:true}).fill(title)
   await page.getByLabel('Team name',{exact:true}).fill('Water research team')
   await page.getByRole('button',{name:'Create project'}).click()
+  await expect(page).toHaveURL(/\/projects\/project$/)
+  await page.getByRole('link',{name:'Challenge details',exact:true}).click()
+  const openWorkspace = page.getByRole('link',{name:'Open project workspace',exact:true})
+  await expect(openWorkspace).toBeVisible()
+  await openWorkspace.focus()
+  await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/projects\/project$/)
   await page.getByRole('button',{name:'Generate draft',exact:true}).click()
   await expect(page.getByRole('textbox',{name:'Proposal text',exact:true})).toBeFocused()

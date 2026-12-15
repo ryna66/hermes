@@ -109,6 +109,7 @@ function DetailContent({id}: {id: string}) {
     } catch (e) {setError(e)} finally {setBusy(false)}
   }
   return <div className="citizen-content"><ErrorDisplay error={error}/>{!detail ? error ? <button onClick={() => {setError(null);setReload(n => n+1)}}>Retry</button> : <Loading/> : <><h1>{detail.title}</h1>
+    {user?.role === 'UNIVERSITY' && detail.projectId && <Link className="workspace-link" to={`/projects/${detail.projectId}`}>Open project workspace</Link>}
     <dl className="report-meta"><div><dt>Status</dt><dd>{statusLabels[detail.status]}</dd></div></dl>
     <NextAction action={ownReport?.nextAction ?? detail.nextAction}/>
     {user?.role === 'ADMIN' && !detail.pilotProposal && detail.nextAction?.responsibleRole === 'ADMIN' &&
@@ -119,7 +120,7 @@ function DetailContent({id}: {id: string}) {
       }}/>}
     <ErrorDisplay error={ownershipError}/>
     {ownReport?.clarificationPending && <p><strong>Reply needed: private clarification.</strong></p>}
-    {(owned || user?.role === 'ADMIN') && <ClarificationPanel challengeId={detail.id} changed={refresh} replyPending={ownReport?.clarificationPending}/>}
+    {(owned || user?.role === 'ADMIN') && <ClarificationPanel challengeId={detail.id} status={detail.status} changed={refresh}/>}
     {ownReport?.followUpPending && <p>Issue report awaiting government review.</p>}
     {((owned && user?.role==='CITIZEN' && ['DEPLOYED','IMPACT_EVALUATED'].includes(detail.status)) || user?.role==='ADMIN' || user?.role==='GOVERNMENT') && <ChallengeFollowUps challengeId={detail.id}/>}
     {owned && user?.role === 'CITIZEN' && ['DEPLOYED','IMPACT_EVALUATED'].includes(detail.status) && !detail.fixedConfirmedAt && <button disabled={busy} onClick={() => void confirm()}>Confirm fixed</button>}
@@ -139,7 +140,7 @@ function DetailContent({id}: {id: string}) {
     {detail.publication && (owned || user?.role === 'ADMIN') && <PublicationPanel id={id} moderator={user?.role === 'ADMIN'} changed={user?.role === 'ADMIN' ? refresh : undefined}/>}
     <dl><dt>Category</dt><dd>{detail.category ? categoryLabels[detail.category] : 'Uncategorized'}</dd>{detail.district && <><dt>District</dt><dd>{detail.district}</dd></>}
       {detail.latitude != null && detail.longitude != null && <><dt>Private coordinates</dt><dd>{detail.latitude}, {detail.longitude}</dd></>}
-      <dt>Affected people</dt><dd>{detail.affectedPeople}</dd><dt>Submitted</dt><dd><time dateTime={detail.createdAt}>{new Date(detail.createdAt).toLocaleString()}</time></dd>{detail.publication && <><dt>Photo attached</dt><dd>{detail.hasPhoto ? 'Yes' : 'No'}</dd></>}<dt>AI status</dt><dd>{detail.aiStatus}</dd><dt>Citizen confirmation</dt><dd>{detail.fixedConfirmedAt ? new Date(detail.fixedConfirmedAt).toLocaleString() : 'Not confirmed'}</dd></dl>{detail.projectId && <Link to={`/projects/${detail.projectId}`}>Open project</Link>}
+      <dt>Affected people</dt><dd>{detail.affectedPeople}</dd><dt>Submitted</dt><dd><time dateTime={detail.createdAt}>{new Date(detail.createdAt).toLocaleString()}</time></dd>{detail.publication && <><dt>Photo attached</dt><dd>{detail.hasPhoto ? 'Yes' : 'No'}</dd></>}<dt>AI status</dt><dd>{detail.aiStatus}</dd><dt>Citizen confirmation</dt><dd>{detail.fixedConfirmedAt ? new Date(detail.fixedConfirmedAt).toLocaleString() : 'Not confirmed'}</dd></dl>{user?.role !== 'UNIVERSITY' && detail.projectId && <Link to={`/projects/${detail.projectId}`}>Open project</Link>}
     {detail.fixedConfirmedAt && <p>The citizen confirmation records an earlier observation; later concerns may be reported privately.</p>}</section>
     <Timeline events={detail.timeline}/>{busy && <Loading/>}</>}</div>
 }

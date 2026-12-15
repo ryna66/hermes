@@ -1,3 +1,4 @@
+import type { ListOrder } from './list-order'
 import type * as T from './types'
 import { clearSession, tokenForRequest } from './session'
 export const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8080').replace(/\/$/, '')
@@ -33,6 +34,7 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
   return data as T
 }
 type Paging = { page?: number; size?: number }
+type SortedPaging = Paging & { sort?: ListOrder }
 function query(params: object = {}) { const q = new URLSearchParams(); Object.entries(params).forEach(([k,v]) => { if (v !== undefined && v !== null) q.set(k, String(v)) }); return q.size ? `?${q}` : '' }
 const id = encodeURIComponent
 export const api = {
@@ -50,12 +52,12 @@ export const api = {
   linkEmail: (email: string) => request<void>('/auth/email/link', 'POST', {email}),
   partnerApply: (input: T.PartnerInput) => request<T.PartnerStatus>('/partner-applications', 'POST', input),
   partnerStatus: (referenceCode: string) => request<T.PartnerStatus>('/partner-applications/status', 'POST', {referenceCode}),
-  partnerApplications: (status: T.ApplicationStatus, page: number) => request<T.Page<T.PartnerReview>>(
-    '/admin/partner-applications' + query({status, page, size:20})),
+  partnerApplications: (status: T.ApplicationStatus, page: number, sort?: ListOrder) => request<T.Page<T.PartnerReview>>(
+    '/admin/partner-applications' + query({status, page, size:20, sort})),
   decidePartner: (uuid: string, input: T.PartnerDecision) => request<{decision: T.PartnerReview; activationDelivery: 'SENT' | 'FAILED' | 'NOT_ATTEMPTED'}>(
     `/admin/partner-applications/${id(uuid)}/decision`, 'POST', input),
   me: () => request<T.Account>('/users/me'),
-  challenges: (params: Paging & { district?: string; category?: T.Category; uncategorized?: boolean; status?: T.Status } = {}) => request<T.Page<T.Challenge>>('/challenges' + query(params)),
+  challenges: (params: SortedPaging & { district?: string; category?: T.Category; uncategorized?: boolean; status?: T.Status } = {}) => request<T.Page<T.Challenge>>('/challenges' + query(params)),
   challenge: (uuid: string) => request<T.Detail>(`/challenges/${id(uuid)}`),
   audio: async (uuid: string) => (await fetchResponse(`/challenges/${id(uuid)}/audio`)).blob(),
   photo: async (uuid: string) => (await fetchResponse(`/challenges/${id(uuid)}/photo`)).blob(),
@@ -67,7 +69,7 @@ export const api = {
     return request<T.Challenge>('/challenges', 'POST', form)
   },
   transcribe: (input: {audioBase64: string; mimeType: string; language: string}) => request<{text: string | null; status: string; message: string}>('/challenges/transcription', 'POST', input),
-  ownChallenges: (params: Paging = {}) => request<T.Page<T.OwnChallenge>>('/users/me/challenges' + query(params)),
+  ownChallenges: (params: SortedPaging = {}) => request<T.Page<T.OwnChallenge>>('/users/me/challenges' + query(params)),
   transition: (uuid: string, input: {toState: T.Status; reason?: string; category?: T.Category; impactSummary?: string}) => request<T.Challenge>(`/challenges/${id(uuid)}/transitions`, 'POST', input),
   assign: (uuid: string, universityId: string) => request<T.Challenge>(`/admin/challenges/${id(uuid)}/assignment`, 'POST', {universityId}),
   respond: (uuid: string, response: T.AssignmentResponse, reason?: string) => request<T.Challenge>(`/challenges/${id(uuid)}/assignment-response`, 'POST', {response, reason}),
@@ -78,8 +80,8 @@ export const api = {
   followUps: (uuid: string, page=0) => request<T.FollowUpHistory>(`/challenges/${id(uuid)}/follow-ups`+query({page,size:20})),
   reportIssue: (uuid: string, explanation: string, submissionKey: string) => request<T.ChallengeFollowUp>(`/challenges/${id(uuid)}/follow-ups`, 'POST', {explanation,submissionKey}),
   reviewIssue: (uuid: string, followUpId: string, reviewNote: string) => request<T.ChallengeFollowUp>(`/challenges/${id(uuid)}/follow-ups/${id(followUpId)}/review`, 'POST', {reviewNote}),
-  pendingFollowUps: (page=0) => request<T.Page<T.PendingFollowUp>>('/government/follow-ups'+query({page,size:20})),
-  adminChallenges: (params: Paging & {queue?: 'moderation' | 'allocation' | 'overdue' | 'publication'} = {}) => request<T.Page<T.Review>>('/admin/challenges' + query(params)),
+  pendingFollowUps: (page=0, sort?: ListOrder) => request<T.Page<T.PendingFollowUp>>('/government/follow-ups'+query({page,size:20,sort})),
+  adminChallenges: (params: SortedPaging & {queue?: 'moderation' | 'allocation' | 'overdue' | 'publication'} = {}) => request<T.Page<T.Review>>('/admin/challenges' + query(params)),
   publicationHistory: (challengeId: string, params: Paging = {}) => request<T.PublicationHistory>(`/challenges/${id(challengeId)}/publication` + query(params)),
   publicationRequest: (challengeId: string, type: T.PublicationRequest, explanation: string) => request<T.PublicationEntry>(`/challenges/${id(challengeId)}/publication`, 'POST', { type, explanation }),
   moderatePublication: (challengeId: string, decision: T.PublicationDecision, reason: string, requestId?: string) => request<T.PublicationEntry>(`/admin/challenges/${id(challengeId)}/publication`, 'POST', { requestId, decision, reason }),
@@ -91,12 +93,12 @@ export const api = {
   departments: (uuid: string) => request<Record<string,T.Faculty[]>>(`/organizations/${id(uuid)}/departments`),
   ownDepartments: () => request<Record<string,(T.Faculty & {email: string})[]>>('/university/departments'),
   organizations: (type: string, page: number) => request<T.Page<{id: string; name: string}>>('/admin/organizations'+query({type,page,size:20})),
-  governmentProjects: (page: number) => request<T.Page<Pick<T.Project,'id'|'title'|'status'>>>('/government/projects'+query({page,size:20})),
+  governmentProjects: (page: number, sort?: ListOrder) => request<T.Page<Pick<T.Project,'id'|'title'|'status'>>>('/government/projects'+query({page,size:20,sort})),
   replaceFaculty: (department: string, input: T.FacultyInput[]) => request<T.Faculty[]>(`/organizations/me/departments/${id(department)}/faculty`, 'PUT', input),
-  inbox: (params: Paging & {assignmentResponse?: T.AssignmentResponse} = {}) => request<T.Page<T.Inbox>>('/university/inbox' + query(params)),
+  inbox: (params: SortedPaging & {assignmentResponse?: T.AssignmentResponse} = {}) => request<T.Page<T.Inbox>>('/university/inbox' + query(params)),
   provision: (input: {name: string; phone: string; role: T.Role; organizationId?: string}) => request<T.Account>('/users', 'POST', input),
   draft: (uuid: string) => request<{proposal: string; draft: boolean; aiStatus: string}>(`/challenges/${id(uuid)}/proposal-draft`, 'POST'),
-  pilots: (page:number) => request<T.Page<T.SponsorPilot>>('/sponsor-pilots'+query({page,size:20})),
+  pilots: (page:number, sort?: ListOrder) => request<T.Page<T.SponsorPilot>>('/sponsor-pilots'+query({page,size:20,sort})),
   pilotAction: (uuid:string, input:Record<string,unknown>) => request<T.SponsorPilot>('/sponsor-pilots/'+id(uuid),'POST',input),
   createProject: (uuid: string, input: T.Proposal) => request<T.Project>(`/challenges/${id(uuid)}/project`, 'POST', input),
   project: (uuid: string) => request<T.Project>(`/projects/${id(uuid)}`),
@@ -105,15 +107,15 @@ export const api = {
   addMilestone: (uuid: string, input: T.Progress) => request<T.ProgressView>(`/projects/${id(uuid)}/milestones`, 'POST', input),
   editMilestone: (uuid: string, milestoneId: string, input: T.Progress) => request<T.ProgressView>(`/projects/${id(uuid)}/milestones/${id(milestoneId)}`, 'PATCH', input),
   pledge: (uuid: string, input: T.Support) => request<T.SupportView>(`/projects/${id(uuid)}/pledges`, 'POST', input),
-  industryProjects: (params: Paging = {}) => request<T.Page<T.Project>>('/industry/projects' + query(params)),
-  matchedProblems: (params: Paging = {}) => request<T.Page<T.Project>>('/industry/matched-problems' + query(params)),
+  industryProjects: (params: SortedPaging = {}) => request<T.Page<T.Project>>('/industry/projects' + query(params)),
+  matchedProblems: (params: SortedPaging = {}) => request<T.Page<T.Project>>('/industry/matched-problems' + query(params)),
   projectPledges: (uuid:string,page:number) => request<T.Page<T.Fulfillment>>('/projects/'+id(uuid)+'/pledges'+query({page,size:20})),
   pledgeEntries: (uuid:string,page:number) => request<T.Page<T.PledgeEntry>>('/pledges/'+id(uuid)+'/entries'+query({page,size:20})),
   pledgeMeasure: (uuid:string,quantity:string,unit:string) => request<T.Fulfillment>('/pledges/'+id(uuid)+'/measure','PUT',{quantity,unit}),
   pledgeDelivery: (uuid:string,submissionKey:string,value:string,delivery?:string) => request<T.PledgeEntry>('/pledges/'+id(uuid)+'/deliveries'+(delivery?'/'+id(delivery)+'/receipts':''),'POST',{submissionKey,value}),
-  industryPledges: (params: Paging = {}) => request<T.Page<T.SupportView>>('/industry/pledges' + query(params)),
+  industryPledges: (params: SortedPaging = {}) => request<T.Page<T.SupportView>>('/industry/pledges' + query(params)),
   analytics: () => request<T.Dashboard>('/government/analytics'),
-  notifications: (params: Paging = {}) => request<T.Page<T.Notification>>('/notifications' + query(params)),
+  notifications: (params: SortedPaging = {}) => request<T.Page<T.Notification>>('/notifications' + query(params)),
   readNotification: (uuid: string) => request<T.Notification>(`/notifications/${id(uuid)}/read`, 'PATCH'),
 }
 

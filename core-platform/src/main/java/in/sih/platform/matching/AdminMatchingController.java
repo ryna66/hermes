@@ -1,5 +1,7 @@
 package in.sih.platform.matching;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.challenge.*;
 import in.sih.platform.workflow.WorkflowService;
 import jakarta.validation.Valid;
@@ -33,7 +35,7 @@ public class AdminMatchingController {
         static Review of(Challenge c,boolean pending) { return new Review(ChallengeService.View.forModerator(c),c.getSuggestedCategory(),c.getClassificationConfidence(),c.getModerationRequired(),c.getModerationReason(),c.getDuplicateCandidate(),c.getDuplicateOf()==null?null:c.getDuplicateOf().getId(),c.getAssignedUniversity()==null?null:c.getAssignedUniversity().getId(),c.getResponseDeadline(),c.getAssignmentResponse(),c.getReassignmentRequired(),pending,c.getSponsorPilot()==null ? null : c.getSponsorPilot().stage()); }
     }
     @GetMapping
-    public Page<Review> queue(@RequestParam(defaultValue="moderation") String queue, @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size) {
+    public Page<Review> queue(@RequestParam(defaultValue="moderation") String queue, @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size, @RequestParam(defaultValue="OLDEST") ListOrder sort) {
         WorkflowService.require(page>=0 && size>=1 && size<=100,"Invalid pagination");
         WorkflowService.require(Set.of("moderation","allocation","overdue","publication").contains(queue),"Unknown queue");
         Specification<Challenge> filter = queue.equals("moderation") ? ModerationQueue.pending() : (root,q,cb) -> {
@@ -46,7 +48,7 @@ public class AdminMatchingController {
             return cb.and(cb.isNull(root.get("duplicateOf")), queue.equals("allocation")
                     ? cb.equal(root.get("status"),ChallengeStatus.CATEGORIZED) : cb.isTrue(root.get("reassignmentRequired")));
         };
-        var result=challenges.findAll(filter,PageRequest.of(page,size,Sort.by("createdAt").and(Sort.by("id"))));
+        var result=challenges.findAll(filter,PageRequest.of(page,size,sort.byTitleOrDate()));
         var pending=clarifications.pendingIds(result.getContent().stream().map(Challenge::getId).toList());
         return result.map(c->Review.of(c,pending.contains(c.getId())));
     }

@@ -1,3 +1,5 @@
+import { SortSelect } from './SortSelect'
+import type { ListOrder } from './list-order'
 import { EditorFeedback, ProposalEditor } from './ProposalEditor'
 import { categoryLabels, statusLabels, transitionLabel } from './challenge-options'
 import {ProjectFulfillment} from './PledgeFulfillment'
@@ -38,6 +40,7 @@ function InboxItem({item, refresh}: {item: Inbox; refresh: (response: Assignment
     catch(e) {setError(e)} finally {setBusy(false)}
   }
   return <article><h2><Link to={`/challenges/${item.id}`}>{item.title}</Link></h2>
+    {item.projectId && <Link className="workspace-link" to={`/projects/${item.projectId}`}>Open project workspace</Link>}
     <dl className="report-meta"><div><dt>Response</dt><dd>{item.assignmentResponse[0]+item.assignmentResponse.slice(1).toLowerCase()}</dd></div><div><dt>Status</dt><dd>{statusLabels[item.status]}</dd></div><div><dt>Category</dt><dd>{item.category ? categoryLabels[item.category] : 'Uncategorized'}</dd></div></dl>
     <NextAction action={item.nextAction}/><p>{item.assignmentResponse === 'PENDING' ? 'Response deadline: ' : 'Original response deadline: '}{item.responseDeadline ? <time dateTime={item.responseDeadline}>{new Date(item.responseDeadline).toLocaleString()}</time> : 'None'}</p>
     {item.assignmentResponse === 'PENDING' && item.overdue && <p><strong>Overdue</strong>. Admins must review this expired assignment before a university can respond.</p>}
@@ -45,26 +48,28 @@ function InboxItem({item, refresh}: {item: Inbox; refresh: (response: Assignment
     <EditorFeedback error={error} message=""/>
     {item.proposalBlocked && <p>Proposal work is unavailable for this sponsor pilot. Review the pilot decision.</p>}
     {item.status === 'ASSIGNED' && item.assignmentResponse === 'PENDING' && !item.proposalBlocked && <fieldset disabled={busy || item.overdue}><legend>Assignment response</legend><button className="primary-action" onClick={() => void respond('ACCEPTED')}>Accept assignment</button><form onSubmit={e => {e.preventDefault(); void respond('DECLINED')}}><label>Decline reason <textarea required value={reason} onChange={e => setReason(e.target.value)}/></label><button type="submit">Decline assignment</button></form></fieldset>}
-    {item.projectId ? <Link to={`/projects/${item.projectId}`}>Open project workspace</Link> : item.assignmentResponse === 'ACCEPTED' && item.status === 'ASSIGNED' && !item.proposalBlocked && <ProposalEditor pilot={item.pilotProposal} challengeId={item.id} created={p => navigate(`/projects/${p.id}`)}/>}
+    {!item.projectId && item.assignmentResponse === 'ACCEPTED' && item.status === 'ASSIGNED' && !item.proposalBlocked && <ProposalEditor pilot={item.pilotProposal} challengeId={item.id} created={p => navigate(`/projects/${p.id}`)}/>}
   </article>
 }
 
 export function UniversityInbox() {
+  const [sort,setSort]=useState<ListOrder>()
   const [filter,setFilter]=useState<AssignmentResponse | ''>(''); const [page,setPage]=useState(0); const [result,setResult]=useState<Page<Inbox> | null>(null)
   const [error,setError]=useState<unknown>(null); const [loading,setLoading]=useState(true); const [reload,setReload]=useState(0)
   const [response,setResponse]=useState<AssignmentResponse | null>(null)
   useEffect(() => {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results/errors while synchronizing a new external API request.
     let active=true; setLoading(true); setError(null)
-    api.inbox({assignmentResponse:filter || undefined,page,size:20}).then(r => {
+    api.inbox({assignmentResponse:filter || undefined,page,size:20,...(sort && {sort})}).then(r => {
       if(active) {if(!r.content.length && page>0)setPage(p=>p-1);else setResult(r)}
     }).catch(e => {if(active)setError(e)}).finally(() => {if(active)setLoading(false)})
     return () => {active=false}
-  },[filter,page,reload])
+  },[filter,page,reload,sort])
   function refresh(response: AssignmentResponse) {setResponse(response);setReload(n=>n+1)}
   function changeFilter(filter: AssignmentResponse | '') {setFilter(filter);setPage(0);setResult(null);setResponse(null)}
   return <div className="university-content"><h1>University inbox</h1><p>Review each assignment's response deadline, decide whether to accept and prepare proposals for accepted work.</p><div className="report-tools"><MyDepartments/><button onClick={() => {setResponse(null);setReload(n => n+1)}}>Refresh inbox</button></div>
     <label className="inbox-filter">Assignment response <select value={filter} onChange={e => changeFilter(e.target.value as AssignmentResponse | '')}><option value="">All</option>{['PENDING','ACCEPTED','DECLINED'].map(r => <option key={r} value={r}>{r[0]+r.slice(1).toLowerCase()}</option>)}</select></label>
+    <SortSelect value={sort} titleLabel="Title A–Z" onChange={order => {setSort(order);setPage(0);setResult(null)}}/>
     <EditorFeedback error={error} message={response ? `Your assignment was ${response.toLowerCase()}.` : ''}/>
     {response==='ACCEPTED' && filter==='PENDING' && <button onClick={() => changeFilter('ACCEPTED')}>View accepted assignments</button>}
     {loading ? <Loading/> : !error && result && <><p>Page {result.number+1}; {result.totalElements} assignments</p>{!result.content.length && <p>No assignments match this response filter.</p>}<div className="assignment-list">{result.content.map(item => <InboxItem key={`${item.id}:${item.assignmentResponse}`} item={item} refresh={refresh}/>)}</div><nav aria-label="Assignment pages"><button disabled={page===0} onClick={() => setPage(p => p-1)}>Previous</button><button disabled={result.last} onClick={() => setPage(p => p+1)}>Next</button></nav></>}<PilotInbox role="UNIVERSITY"/></div>
@@ -92,10 +97,16 @@ export function DepartmentProfile() {
 }
 function DepartmentContent({id}: {id: string}) {
   const {user}=useAuth(); const [departments,setDepartments]=useState<Record<string,Faculty[]> | null>(null); const [error,setError]=useState<unknown>(null); const [edit,setEdit]=useState<string | null>(null); const [reload,setReload]=useState(0); const [message,setMessage]=useState('')
+  const [alphabetical,setAlphabetical]=useState(false)
   const own=user?.role==='UNIVERSITY' && user.organizationId===id
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results/errors while synchronizing a new external API request.
   useEffect(() => {let active=true;setDepartments(null);setError(null);(own ? api.ownDepartments() : api.departments(id)).then(d => {if(active)setDepartments(d)}).catch(e => {if(active)setError(e)});return () => {active=false}},[id,own,reload])
-  return <div className="university-content"><h1>University department profile</h1><p>Organization: {id}</p><MyDepartments/><EditorFeedback error={error} message={message}/>{!departments ? error ? <button onClick={() => setReload(n => n+1)}>Retry departments</button> : <Loading/> : <>{!Object.keys(departments).length && <p>No departments are available.</p>}{Object.entries(departments).map(([name,faculty]) => <section key={name}><h2>{name}</h2>{faculty.map(f => <article key={f.id}><h3>{f.name}</h3><p>Faculty ID: {f.id}</p><p>{f.expertiseTags.join(', ')}</p><p>{f.bio}</p></article>)}{own && edit===null && <button onClick={() => {setEdit(name);setMessage('')}}>Edit my {name} faculty</button>}{edit===name && <FacultyEditor department={name} initial={faculty} saved={() => {setEdit(null);setMessage('Your faculty changes were saved.');setReload(n => n+1)}} cancel={() => setEdit(null)}/>}</section>)}{own && edit===null && <form onSubmit={e => {e.preventDefault();const name=value(new FormData(e.currentTarget),'department');if(name) {setDepartments({...departments,[name]:departments[name] ?? []});setEdit(name);setMessage('')}}}><label>New department name <input name="department" required maxLength={200}/></label><button>Add department faculty</button></form>}</>}</div>
+  return <div className="university-content"><h1>University department profile</h1><p>Organization: {id}</p><MyDepartments/><EditorFeedback error={error} message={message}/>{!departments ? error ? <button onClick={() => setReload(n => n+1)}>Retry departments</button> : <Loading/> : <>{!Object.keys(departments).length && <p>No departments are available.</p>}
+    {Object.values(departments).some(faculty => faculty.length > 1) && <label className="list-sort">Sort faculty by
+      <select value={alphabetical ? 'NAME' : ''} onChange={event => setAlphabetical(event.target.value === 'NAME')}>
+        <option value="">Directory order</option><option value="NAME">Name A–Z</option>
+      </select>
+    </label>}{Object.entries(departments).map(([name,faculty]) => <section key={name}><h2>{name}</h2>{(alphabetical ? [...faculty].sort((a,b) => a.name.localeCompare(b.name)) : faculty).map(f => <article key={f.id}><h3>{f.name}</h3><p>Faculty ID: {f.id}</p><p>{f.expertiseTags.join(', ')}</p><p>{f.bio}</p></article>)}{own && edit===null && <button onClick={() => {setEdit(name);setMessage('')}}>Edit my {name} faculty</button>}{edit===name && <FacultyEditor department={name} initial={faculty} saved={() => {setEdit(null);setMessage('Your faculty changes were saved.');setReload(n => n+1)}} cancel={() => setEdit(null)}/>}</section>)}{own && edit===null && <form onSubmit={e => {e.preventDefault();const name=value(new FormData(e.currentTarget),'department');if(name) {setDepartments({...departments,[name]:departments[name] ?? []});setEdit(name);setMessage('')}}}><label>New department name <input name="department" required maxLength={200}/></label><button>Add department faculty</button></form>}</>}</div>
 }
 
 function TeamEditor({project, saved}: {project: Project; saved: (p: Project) => void}) {
@@ -169,6 +180,7 @@ export function ProjectWorkspace() {
   return <WorkspaceContent key={`${id}:${user?.id}`} id={id}/>
 }
 function WorkspaceContent({id}: {id: string}) {
+  const [milestoneOrder,setMilestoneOrder]=useState('')
   const {user}=useAuth();const [project,setProject]=useState<Project | null>(null);const [detail,setDetail]=useState<Detail | null>(null);const [error,setError]=useState<unknown>(null);const [actionError,setActionError]=useState<unknown>(null);const [target,setTarget]=useState<Status | null>(null);const [reload,setReload]=useState(0)
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results/errors while synchronizing a new external API request.
   useEffect(() => {let active=true;setProject(null);setDetail(null);setError(null);setActionError(null)
@@ -176,6 +188,9 @@ function WorkspaceContent({id}: {id: string}) {
     return () => {active=false}
   },[id,reload])
   async function refresh() {const p=await api.project(id);setProject(p);setDetail(null);setActionError(null);try {setDetail(await api.challenge(p.challengeId));setTarget(null);notify()} catch(e) {setActionError(e);throw e}}
+  const milestones = project?.milestones ?? []
+  const orderedMilestones = milestoneOrder === 'TITLE' ? [...milestones].sort((a,b) => a.title.localeCompare(b.title))
+    : milestoneOrder === 'DUE' ? [...milestones].sort((a,b) => a.dueDate.localeCompare(b.dueDate)) : milestones
   const actions=user?.role==='INDUSTRY' ? [] : detail?.allowedTransitions ?? []
   const own=user?.role==='UNIVERSITY' && user.organizationId===project?.universityId
   return <div className="university-content"><h1>Project workspace</h1><ErrorDisplay error={error}/>{!project ? error ? <button onClick={() => setReload(n => n+1)}>Retry project</button> : <Loading/> : <><h2>{project.title}</h2>
@@ -185,7 +200,11 @@ function WorkspaceContent({id}: {id: string}) {
     <section><h2>Lifecycle actions</h2><ErrorDisplay error={actionError}/>{!!actionError && <button onClick={() => setReload(n => n+1)}>Reload lifecycle actions</button>}{detail && <>{!actions.length && <p>No lifecycle actions available.</p>}{actions.map(t => <button key={t} disabled={!!target} onClick={() => setTarget(t)}>{transitionLabel(t, detail.status)}</button>)}{target && actions.includes(target) && <ActionForm key={`${project.id}:${target}`} target={target} detail={detail} done={refresh} cancel={() => setTarget(null)}/>}</>}</section>
     {own ? <ProposalEditor key={project.id} challengeId={project.challengeId} project={project} saved={setProject}/> : user?.role!=='INDUSTRY' && <section><h2>Proposal</h2><p>{project.proposalText ?? 'No proposal text recorded.'}</p></section>}
     {user?.role!=='INDUSTRY' && <section><h2>Project team</h2>{project.team ? <><p>{project.team.name}</p><ul>{project.team.members.map(m => <li key={m.id}>{m.name}: {m.role} ({m.facultyProfileId})</li>)}</ul></> : <p>No team information.</p>}{own && <TeamEditor project={project} saved={setProject}/>}</section>}
-    <section><h2>Milestones</h2>{!project.milestones.length && <p>No milestones have been recorded.</p>}{project.milestones.map(m => <article key={m.id}><h3>{m.title}</h3><p>{m.description}</p><dl><dt>Due date</dt><dd><time dateTime={m.dueDate}>{m.dueDate}</time></dd><dt>Progress</dt><dd>{m.status === 'COMPLETED' ? 'Completed' : 'Pending'}</dd><dt>Outcome</dt><dd>{m.outcome ?? 'Not recorded'}</dd></dl>{m.completedAt && <p>Completed: <time dateTime={m.completedAt}>{new Date(m.completedAt).toLocaleString()}</time></p>}{own && <MilestoneEditor projectId={project.id} milestone={m} saved={refresh}/>}</article>)}{own && <MilestoneEditor projectId={project.id} saved={refresh}/>}</section>
+    <section><h2>Milestones</h2>
+      {milestones.length > 1 && <label className="list-sort">Sort milestones by <select value={milestoneOrder} onChange={event => setMilestoneOrder(event.target.value)}>
+        <option value="">Recorded order</option><option value="DUE">Earliest due date</option><option value="TITLE">Title A–Z</option>
+      </select></label>}
+      {!milestones.length && <p>No milestones have been recorded.</p>}{orderedMilestones.map(m => <article key={m.id}><h3>{m.title}</h3><p>{m.description}</p><dl><dt>Due date</dt><dd><time dateTime={m.dueDate}>{m.dueDate}</time></dd><dt>Progress</dt><dd>{m.status === 'COMPLETED' ? 'Completed' : 'Pending'}</dd><dt>Outcome</dt><dd>{m.outcome ?? 'Not recorded'}</dd></dl>{m.completedAt && <p>Completed: <time dateTime={m.completedAt}>{new Date(m.completedAt).toLocaleString()}</time></p>}{own && <MilestoneEditor projectId={project.id} milestone={m} saved={refresh}/>}</article>)}{own && <MilestoneEditor projectId={project.id} saved={refresh}/>}</section>
     {user?.role==='INDUSTRY' && (detail?.pilotProposal && project.status==='PROPOSAL_CREATED' ? <Link to="/industry">Open sponsor pilots to confirm funding</Link> : <PledgeForm key={project.id} projectId={project.id} saved={refresh}/>)}
     {user && (own || ['GOVERNMENT','ADMIN'].includes(user.role)) && <ProjectFulfillment projectId={project.id} role={user.role}/>}
     <section><h2>Impact reporting</h2><p>{project.impactSummary ?? 'No impact summary recorded.'}</p>{project.status === 'IMPACT_EVALUATED' ? <p>The government impact assessment is final. Proposal edits do not change it.</p> : own && <ImpactEditor project={project} saved={setProject}/>}</section>

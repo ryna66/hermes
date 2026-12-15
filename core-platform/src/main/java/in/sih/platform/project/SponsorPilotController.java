@@ -1,5 +1,7 @@
 package in.sih.platform.project;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.challenge.ChallengeService;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -17,8 +19,8 @@ public class SponsorPilotController {
     SponsorPilotController(SponsorPilotService pilots, ChallengeService challenges) { this.pilots=pilots; this.challenges=challenges; }
     @GetMapping
     public Page<SponsorPilotService.View> inbox(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,
-                                            @RequestParam(defaultValue="20") int size) {
-        return pilots.inbox(challenges.actor(UUID.fromString(jwt.getSubject())),page,size);
+                                            @RequestParam(defaultValue="20") int size, @RequestParam(defaultValue="NEWEST") ListOrder sort) {
+        return pilots.inbox(challenges.actor(UUID.fromString(jwt.getSubject())),page,size,sort);
     }
     @PostMapping("/{challengeId}")
     public SponsorPilotService.View update(@PathVariable UUID challengeId,@AuthenticationPrincipal Jwt jwt,

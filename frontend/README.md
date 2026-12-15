@@ -54,6 +54,8 @@ anonymous and loading cases.
 
 The shared header links to the home page and provides keyboard users a skip link. Signed-in users can open notifications and see their unread count. Public lists label district, category and status. **Retry loading reports** preserves the applied filters.
 
+Use **Sort by** on public reports, My challenges, notifications, admin queues and applications, the university inbox, sponsor pilots, industry lists and government work queues. The API orders the entire filtered list, and selecting a different order returns to page one. Date options follow the date of each record. Title or applicant-name order is available where labelled. The explorer keeps the selected order in the URL. Private and lifecycle histories remain chronological.
+
 The landing page requests the five most recent public reports (backend sorts by
 createdAt descending). Explorer filters and page are stored in the URL; applying
 filters resets pagination. Public results show district labels; exact report coordinates are restricted by the API.
@@ -114,7 +116,7 @@ queue, returning to a previous page if the current page becomes empty.
 
 ## University pages
 
-The inbox shows the assignment response, lifecycle state and response deadline. Before the university accepts a partial sponsor offer, it can compare the estimate, offer and revised scope. In the project workspace, if the list fails to reload after a milestone saves, reload it before adding another milestone.
+The inbox shows the assignment response, lifecycle state and response deadline. When a workspace exists for the signed-in university, **Open project workspace** appears near the report title in both the inbox and report detail. The seeded University 1 account can use **Households need guidance on separating organic waste** to try the workspace directly. Faculty can be ordered by name, and workspace milestones can be ordered by title or due date. Before the university accepts a partial sponsor offer, it can compare the estimate, offer and revised scope. In the project workspace, if the list fails to reload after a milestone saves, reload it before adding another milestone.
 
 `/university/inbox` opens on All assignments and offers Pending, Accepted and
 Declined filters, response deadlines and an overdue marker. Pending assignments
@@ -141,10 +143,7 @@ The proposal draft endpoint accepts an accepted assignment or an existing projec
 ## Industry and government pages
 
 `/industry` paginates support-facing project discovery and the signed-in industry's
-own organization pledges independently. Discovery divides the current result page
-into projects awaiting their first pledge (PROPOSAL_CREATED) and projects already
-supported by industry (INDUSTRY_CONNECTED and later states); both groups can receive
-support. The organization's commitments appear first as divided rows, each with a
+own organization pledges independently. Discovery shows the selected sort across all results and labels each project as awaiting its first pledge or already supported. Both can receive support. The organization's commitments appear first as divided rows, each with a
 project link, an aligned promised/delivered/received table and its delivery action.
 Discovery and sponsor pilots follow.
 Project links open `/projects/:id`, showing the industry-facing ID, university,

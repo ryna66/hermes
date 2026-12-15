@@ -1,4 +1,6 @@
 package in.sih.platform.notification;
+
+import in.sih.platform.config.ListOrder;
 import in.sih.platform.challenge.ChallengeService;
 import static in.sih.platform.project.CollaborationService.paging;
 import java.util.UUID;
@@ -22,7 +24,7 @@ public class NotificationController {
     }
     private UUID actor(Jwt jwt){return challenges.actor(UUID.fromString(jwt.getSubject())).getId();}
     @GetMapping("/api/notifications")
-    public Page<View> list(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return notifications.findByRecipientId(actor(jwt),paging(page,size)).map(View::of);}
+    public Page<View> list(@AuthenticationPrincipal Jwt jwt,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size,@RequestParam(defaultValue="NEWEST") ListOrder sort){return notifications.findByRecipientId(actor(jwt),paging(page,size,sort.byDate())).map(View::of);}
     @PatchMapping("/api/notifications/{id}/read")
     public View read(@PathVariable UUID id,@AuthenticationPrincipal Jwt jwt){
         UUID user=actor(jwt);Notification n=notifications.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Notification not found"));

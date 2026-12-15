@@ -1,3 +1,5 @@
+import { SortSelect } from './SortSelect'
+import type { ListOrder } from './list-order'
 import DuplicateReview from './DuplicateReview'
 import {OrganizationPicker} from './OrganizationPicker'
 import {PilotInbox,PilotInvitation} from './SponsorPilots'
@@ -77,7 +79,7 @@ function ReviewActions({review, perform: run, refresh, publicationQueue}: {revie
         {c.status === 'VALIDATED' && <button type="button" disabled={!category} onClick={() => {if (category) void perform(() => api.transition(c.id, {toState:'CATEGORIZED', category}), `${c.title}: categorized.`)}}>Categorize</button>}
       </>}
       </section>
-      {review.clarificationPending && <p>Awaiting citizen clarification.</p>}<ClarificationPanel challengeId={c.id} changed={() => refresh('Your clarification was saved.')}/>
+      {review.clarificationPending && <p>Awaiting citizen clarification.</p>}<ClarificationPanel challengeId={c.id} status={c.status} changed={() => refresh('Your clarification was saved.')}/>
       {unallocated && <DuplicateReview report={c} flagged={review.duplicateCandidate}
         onMerge={originalId => perform(() => api.merge(c.id, originalId), `${c.title}: merged into ${originalId}.`)}/>}
       {c.status === 'CATEGORIZED' && review.pilotStage && review.pilotStage !== 'RELEASED' && <p>Open sponsor pilots to review this allocation.</p>}
@@ -100,6 +102,7 @@ export function AdminQueue({initialQueue = 'moderation'}: {initialQueue?: Queue}
   const requested = params.get('queue') as Queue
   const queue = queues.includes(requested) ? requested : initialQueue
   const [page, setPage] = useState(0)
+  const [sort, setSort] = useState<ListOrder>()
   const [reload, setReload] = useState(0)
   const [result, setResult] = useState<Page<Review> | null>(null)
   const [loadError, setLoadError] = useState<unknown>(null)
@@ -111,13 +114,13 @@ export function AdminQueue({initialQueue = 'moderation'}: {initialQueue?: Queue}
   useEffect(() => {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results/errors while synchronizing a new external API request.
     let active = true; setResult(null); setLoadError(null)
-    api.adminChallenges({queue, page, size:20}).then(p => {
+    api.adminChallenges({queue, page, size:20,...(sort && {sort})}).then(p => {
       if (!active) return
       if (!p.content.length && page > 0) setPage(page - 1)
       else setResult(p)
     }).catch(err => {if (active) setLoadError(err)})
     return () => {active = false}
-  }, [queue, page, reload])
+  }, [queue, page, reload, sort])
   const perform: Perform = async (action, success) => {
     setBusy(true); setMessage('')
     try {await action(); refresh(success)} finally {setBusy(false)}
@@ -126,6 +129,7 @@ export function AdminQueue({initialQueue = 'moderation'}: {initialQueue?: Queue}
     <nav className="queue-navigation" aria-label="Challenge queues">{queues.map(q => <button key={q} aria-pressed={queue === q} disabled={busy} onClick={() => {setPage(0); setParams({queue:q}); setMessage('')}}>{queueLabels[q]}</button>)}</nav>
     <div ref={feedback} tabIndex={-1}>{message && <p role="status">{message}</p>}<ErrorDisplay error={loadError}/></div>
     <button disabled={busy} onClick={() => refresh()}>{loadError ? 'Retry loading queue' : 'Refresh queue'}</button>
+    <SortSelect value={sort} defaultOrder="OLDEST" titleLabel="Title A–Z" disabled={busy} onChange={order => {setSort(order);setPage(0)}}/>
     <section aria-label={`${queueLabels[queue]} reports`}>
       {!result && !loadError && <Loading/>}
       {result && <><p>{result.totalElements} {result.totalElements === 1 ? 'report' : 'reports'} in this queue.</p><fieldset className="queue-reports" disabled={busy}><legend>Reports for review</legend>{result.content.length ? result.content.map(r => <ReviewActions key={`${queue}:${page}:${reload}:${r.challenge.id}`} review={r} perform={perform} publicationQueue={queue==='publication'} refresh={refresh}/>) : <p>No challenges in this queue.</p>}</fieldset>

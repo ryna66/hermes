@@ -192,13 +192,28 @@ a {
 
 .home-actions a:hover { background: var(--surface); text-decoration: underline; }
 
-.home-actions .home-primary {
+.home-actions .home-primary,
+.workspace-link {
   border-color: var(--navy);
   background: var(--navy);
   color: #fff;
 }
 
-.home-actions .home-primary:hover { background: #223e62; }
+.home-actions .home-primary:hover,
+.workspace-link:hover { background: #223e62; }
+
+.workspace-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 1rem;
+  border-radius: var(--radius);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.workspace-link:hover { text-decoration: underline; }
+.list-sort { max-width: 18rem; }
 
 .home-guide {
   padding: clamp(1.25rem, 3vw, 2rem);
@@ -306,7 +321,7 @@ a {
 
 @media (min-width: 62rem) {
   .explorer-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
     align-items: end;
   }
 

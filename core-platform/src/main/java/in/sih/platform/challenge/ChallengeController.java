@@ -1,5 +1,7 @@
 package in.sih.platform.challenge;
 
+import in.sih.platform.config.ListOrder;
+
 import in.sih.platform.workflow.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -36,8 +38,8 @@ public class ChallengeController {
     @GetMapping("/api/challenges")
     public Page<ChallengeService.View> explore(@RequestParam(required = false) String district,
             @RequestParam(required = false) Category category, @RequestParam(required = false) ChallengeStatus status, @RequestParam(defaultValue="false") boolean uncategorized,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return challenges.explore(district, category, uncategorized, status, page, size);
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size, @RequestParam(defaultValue="NEWEST") ListOrder sort) {
+        return challenges.explore(district, category, uncategorized, status, page, size, sort);
     }
     @GetMapping("/api/challenges/{id}")
     public ChallengeService.Detail detail(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt) { return challenges.detail(id, jwt==null ? null : UUID.fromString(jwt.getSubject())); }

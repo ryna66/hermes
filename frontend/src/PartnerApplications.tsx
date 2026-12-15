@@ -1,3 +1,5 @@
+import { SortSelect } from './SortSelect'
+import type { ListOrder } from './list-order'
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from './api'
@@ -6,6 +8,7 @@ import { OrganizationPicker } from './OrganizationPicker'
 import type { ApplicationStatus, Page, PartnerReview } from './types'
 
 export function PartnerApplications() {
+  const [sort,setSort]=useState<ListOrder>()
   const [status, setStatus] = useState<ApplicationStatus>('PENDING')
   const [page, setPage] = useState(0)
   const [reload, setReload] = useState(0)
@@ -16,11 +19,11 @@ export function PartnerApplications() {
 
   useEffect(() => {
     let current = true
-    api.partnerApplications(status, page).then(response => {
+    api.partnerApplications(status, page, sort).then(response => {
       if (current) setResult(response)
     }).catch(err => { if (current) setError(err) })
     return () => { current = false }
-  }, [status, page, reload])
+  }, [status, page, reload, sort])
 
   function load(next: number) {
     setSelected(null)
@@ -34,6 +37,7 @@ export function PartnerApplications() {
     <label>Application status <select value={status} onChange={event => {
       setStatus(event.target.value as ApplicationStatus); setMessage(''); load(0)
     }}><option value="PENDING">Pending</option><option value="APPROVED">Approved</option><option value="REJECTED">Rejected</option></select></label>
+    <SortSelect value={sort} defaultOrder="OLDEST" titleLabel="Applicant name A–Z" onChange={order => {setSort(order);load(0)}}/>
     <button onClick={() => load(page)}>Refresh applications</button>
     <ErrorDisplay error={error}/>{message && <p role="status">{message}</p>}
     {!result && !error && <Loading/>}

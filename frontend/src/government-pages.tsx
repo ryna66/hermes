@@ -1,3 +1,5 @@
+import { SortSelect } from './SortSelect'
+import type { ListOrder } from './list-order'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -8,15 +10,18 @@ import { categoryLabels, statusLabels } from './challenge-options'
 import type { Category, Dashboard, Page, Project, PendingFollowUp, Status } from './types'
 
 function FollowUpQueue() {
+  const [sort,setSort]=useState<ListOrder>()
   const [result,setResult]=useState<Page<PendingFollowUp> | null>(null);const [error,setError]=useState<unknown>(null)
   const [page,setPage]=useState(0);const [reload,setReload]=useState(0)
   useEffect(()=>{
     let active=true
-    api.pendingFollowUps(page).then(r=>{if(active)setResult(r)}).catch(e=>{if(active)setError(e)})
+    api.pendingFollowUps(page,sort).then(r=>{if(active)setResult(r)}).catch(e=>{if(active)setError(e)})
     return ()=>{active=false}
-  },[page,reload])
+  },[page,reload,sort])
   function load(next: number){setResult(null);setError(null);setPage(next);setReload(n=>n+1)}
-  return <section aria-label="Pending issue reports"><h2>Issue reports awaiting government review</h2><button onClick={()=>load(page)}>Refresh issue reports</button><ErrorDisplay error={error}/>{!result && !error && <Loading/>}
+  return <section aria-label="Pending issue reports"><h2>Issue reports awaiting government review</h2>
+    <SortSelect value={sort} defaultOrder="OLDEST" onChange={order => {setSort(order);load(0)}}/>
+    <button onClick={()=>load(page)}>Refresh issue reports</button><ErrorDisplay error={error}/>{!result && !error && <Loading/>}
     <p>Open the report to read the citizen's concern and record private government follow-up.</p>
     {result && <>{!result.content.length && <p>No issue reports awaiting review.</p>}<ul className="report-list">{result.content.map(f=><li key={f.id}><h3><Link to={`/challenges/${f.challengeId}`}>{f.title}</Link></h3><dl className="report-meta"><div><dt>District</dt><dd>{f.district}</dd></div><div><dt>Issue reported</dt><dd><time dateTime={f.reportedAt}>{new Date(f.reportedAt).toLocaleString()}</time></dd></div></dl></li>)}</ul>
       <nav aria-label="Pending issue reports pagination"><button disabled={!result.number} onClick={()=>load(page-1)}>Previous pending reports</button><button disabled={result.last} onClick={()=>load(page+1)}>Next pending reports</button></nav></>}
@@ -31,17 +36,20 @@ function CountTable({caption, label, rows, renderLabel, unit='Count'}: {caption:
   return <table><caption>{caption}</caption><thead><tr><th scope="col">{label}</th><th scope="col">{unit}</th></tr></thead><tbody>{rows.length ? rows.map(([key,count]) => <tr key={key}><th scope="row">{renderLabel ? renderLabel(key) : key}</th><td>{count}</td></tr>) : <tr><td colSpan={2}>No data recorded.</td></tr>}</tbody></table>
 }
 function ProjectDirectory() {
+  const [sort,setSort]=useState<ListOrder>()
   const [page,setPage]=useState(0)
   const [result,setResult]=useState<Page<Pick<Project,'id'|'title'|'status'>> | null>(null)
   const [error,setError]=useState<unknown>(null)
   const [retry,setRetry]=useState(0)
   useEffect(() => {
     let active=true
-    api.governmentProjects(page).then(r => {if(active)setResult(r)}).catch(e => {if(active)setError(e)})
+    api.governmentProjects(page,sort).then(r => {if(active)setResult(r)}).catch(e => {if(active)setError(e)})
     return () => {active=false}
-  },[page,retry])
+  },[page,retry,sort])
   function load(next: number) {setError(null);setResult(null);setPage(next);setRetry(r=>r+1)}
-  return <section aria-label="Project outcomes"><h2>Project outcomes</h2><p>Open a project to review milestones, impact and pledged, delivered and acknowledged support.</p><ErrorDisplay error={error}/>{error ? <button onClick={()=>load(page)}>Retry projects</button> : !result ? <Loading/> :
+  return <section aria-label="Project outcomes"><h2>Project outcomes</h2><p>Open a project to review milestones, impact and pledged, delivered and acknowledged support.</p>
+    <SortSelect value={sort} titleLabel="Title A–Z" onChange={order => {setSort(order);load(0)}}/>
+    <ErrorDisplay error={error}/>{error ? <button onClick={()=>load(page)}>Retry projects</button> : !result ? <Loading/> :
     <>{result.content.length ? <ul className="report-list">{result.content.map(p => <li key={p.id}><h3><Link to={`/projects/${p.id}`}>Open {p.title}</Link></h3><p>Status: {statusLabels[p.status]}</p></li>)}</ul> : <p>No projects have been recorded.</p>}
     <button disabled={!page} onClick={()=>load(page-1)}>Previous projects</button><button disabled={result.last} onClick={()=>load(page+1)}>Next projects</button></>}</section>
 }

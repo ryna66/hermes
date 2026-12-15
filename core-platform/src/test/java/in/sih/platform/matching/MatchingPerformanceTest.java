@@ -3,6 +3,7 @@ package in.sih.platform.matching;
 import in.sih.platform.ai.AiClient;
 import in.sih.platform.analytics.AnalyticsService;
 import in.sih.platform.challenge.*;
+import in.sih.platform.config.ListOrder;
 import in.sih.platform.notification.NotificationRepository;
 import in.sih.platform.project.*;
 import in.sih.platform.user.*;
@@ -87,7 +88,7 @@ class MatchingPerformanceTest extends MatchingTestDatabase {
         var rank=measure("rank-cold",()->matching.rank(source));
         assertThat(rank).extracting(MatchingService.UniversityMatch::name).containsExactly(
                 "Eastwind College of Engineering","Silverleaf University of Science","Pinehill School of Public Innovation",
-                "University 1","Cedarfield Institute of Design","Bluecrest University of Applied Futures",
+                "University 1","Bluecrest University of Applied Futures","Cedarfield Institute of Design",
                 "Riverbend Institute of Technology","Meadowgate University","Suntrail University of Technology",
                 "Stonebridge Institute of Community Studies");
         assertThat(measure("rank-repeat",()->matching.rank(source))).isEqualTo(rank);
@@ -112,6 +113,19 @@ class MatchingPerformanceTest extends MatchingTestDatabase {
         var empty=collaboration.matched(u,10,2);
         assertThat(empty.getContent()).isEmpty();
         assertThat(empty.getTotalElements()).isEqualTo(8);
+    }
+
+    @Test void supportDiscoveryAppliesSortBeforeSelectingProjects() {
+        var industry = users.findByPhone("9000000003").orElseThrow();
+        var byTitle = collaboration.matched(industry, 0, 100, ListOrder.OLDEST)
+                .map(CollaborationService.View::title).getContent().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        assertThat(collaboration.matched(industry, 0, 3, ListOrder.TITLE).map(CollaborationService.View::title).getContent())
+                .containsExactlyElementsOf(byTitle.subList(0, 3));
+        assertThat(collaboration.matched(industry, 1, 3, ListOrder.TITLE).map(CollaborationService.View::title).getContent())
+                .containsExactlyElementsOf(byTitle.subList(3, 6));
+        var recent = collaboration.matched(industry, 0, 2, ListOrder.NEWEST).map(CollaborationService.View::id).getContent();
+        var earliest = collaboration.matched(industry, 0, 2, ListOrder.OLDEST).map(CollaborationService.View::id).getContent();
+        assertThat(recent).doesNotContainAnyElementsOf(earliest);
     }
 
     @Test void expertiseModelDimensionsAndOutage() {

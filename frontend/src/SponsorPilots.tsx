@@ -1,3 +1,5 @@
+import { SortSelect } from './SortSelect'
+import type { ListOrder } from './list-order'
 import {useEffect,useRef,useState} from 'react'
 import type {FormEvent} from 'react'
 import {Link} from 'react-router-dom'
@@ -77,6 +79,7 @@ function PilotCase({pilot,role,changed}:{pilot:SponsorPilot;role:Role;changed:()
 }
 
 export function PilotInbox({role}:{role:Role}) {
+  const [sort,setSort]=useState<ListOrder>()
   const [open,setOpen]=useState(false)
   const [page,setPage]=useState(0)
   const [result,setResult]=useState<Page<SponsorPilot>|null>(null)
@@ -88,12 +91,14 @@ export function PilotInbox({role}:{role:Role}) {
   useEffect(()=>{
     if(!open)return
     let active=true
-    api.pilots(page).then(r=>{if(active)setResult(r)}).catch(e=>{if(active)setError(e)})
+    api.pilots(page,sort).then(r=>{if(active)setResult(r)}).catch(e=>{if(active)setError(e)})
     return ()=>{active=false}
-  },[open,page,refresh])
+  },[open,page,refresh,sort])
   function load(n:number) {setResult(null);setError(null);setPage(n);setRefresh(r=>r+1)}
   return <section className="pilot-inbox"><button onClick={()=>{setOpen(true);setMessage('');load(page)}}>{open?'Refresh sponsor pilots':'View sponsor pilots'}</button>
-    {open && <><h2>Sponsor pilots</h2><div ref={feedback} tabIndex={-1}><ErrorDisplay error={error}/>{message && <p role="status">{message}</p>}</div>{!error && !result && <p>Loading pilots…</p>}
+    {open && <><h2>Sponsor pilots</h2>
+    <SortSelect value={sort} titleLabel="Title A–Z" onChange={order => {setSort(order);load(0)}}/>
+    <div ref={feedback} tabIndex={-1}><ErrorDisplay error={error}/>{message && <p role="status">{message}</p>}</div>{!error && !result && <p>Loading pilots…</p>}
     {result && <>{!result.content.length && <p>No pilot invitations.</p>}{result.content.map(p=><PilotCase key={p.challengeId} pilot={p} role={role} changed={()=>{setMessage('Your pilot decision was saved.');load(page)}}/>)}
     <button disabled={!page} onClick={()=>load(page-1)}>Previous pilots</button><button disabled={result.last} onClick={()=>load(page+1)}>Next pilots</button></>}</>}</section>
 }
