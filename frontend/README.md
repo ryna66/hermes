@@ -15,11 +15,12 @@ changing it. Spring dev CORS permits localhost:5173; configure
 page-route fallback; production static hosting must also serve index.html for page URLs.
 
 Login requests an OTP, then verifies it. Citizen registration also requests an OTP.
+After registration, **Request a new OTP** requests a sign-in code for the same account once the server's resend delay expires. **Change phone number** lets you correct the number.
 In dev, read the OTP in the core service console. Tokens and their backend expiry
 are kept in sessionStorage; reload fetches `/api/users/me` to discover the role.
 The session ends when its token expires or the API returns HTTP 401 for the current token. A delayed response to an earlier login leaves the current session active.
 
-With both email mode flags enabled, `/login` offers citizen registration, email sign-in, password recovery, partner applications and private application status. `/admin/accounts` reviews applications using the organization directory. Activation and reset clear the emailed link fragment before posting the token. An existing citizen or partner can use **Link email** after a fresh phone sign-in. [Email setup](../README.md#email-sign-in-and-partner-approval)
+With both email mode flags enabled, `/login` offers citizen registration, email sign-in, password recovery, partner applications and private application status. `/admin/accounts` reviews applications using the organization directory. Activation and reset clear the emailed link fragment before posting the token. An existing citizen or partner can use **Link email** after a fresh phone sign-in. [Email setup](../docs/operations.md#email-sign-in-and-partner-approval)
 
 Entering through `/submit` explains the citizen sign-in requirement and returns the citizen to that form after either configured sign-in flow. Other roles keep their own landing page. With email mode enabled, the same account-access menu offers **Sign in with email**, **Sign in with phone** and **Apply for university or industry access**. Existing phone accounts use OTP. New citizens register by email, and University and Industry applicants use their work email.
 
@@ -56,24 +57,27 @@ The shared header links to the home page and provides keyboard users a skip link
 
 Use **Sort by** on public reports, My challenges, notifications, admin queues and applications, the university inbox, sponsor pilots, industry lists and government work queues. The API orders the entire filtered list, and selecting a different order returns to page one. Date options follow the date of each record. Title or applicant-name order is available where labelled. The explorer keeps the selected order in the URL. Private and lifecycle histories remain chronological.
 
-The landing page requests the five most recent public reports (backend sorts by
+Home links visitors and citizens to the report form. Other signed-in roles get a link to their usual workspace. The landing page requests the five most recent public reports (backend sorts by
 createdAt descending). Explorer filters and page are stored in the URL; applying
-filters resets pagination. Public results show district labels; exact report coordinates are restricted by the API.
+filters resets pagination. Bookmarks for Submitted or Rejected explain why the status is private and keep the other filters. Public results show district labels; exact report coordinates are restricted by the API.
 
 Challenge detail displays public DTO fields and a chronological lifecycle timeline.
 Buttons come exclusively from allowedTransitions. Assignment, project creation and
 pledging use their dedicated resource APIs; other actions use transitions with
 reason/category/impactSummary as appropriate. University acceptance and persisted
-prototype evidence remain backend prerequisites. Forms display backend errors,
+prototype evidence determine which actions are available to the assigned university. Pending assignments link to the inbox. Merged reports have no lifecycle actions. Admins see a link to the retained original. Citizens see it on their merged report when they own the original or it is public. Forms display backend errors,
 including 403 and 409. Industry users can pledge through the linked project ID returned on an authorized challenge detail.
 
 Citizen ownership is checked through all pages of /users/me/challenges because the
 public response deliberately has no submitter ID. Confirm fixed appears only for a
 verified owner at DEPLOYED or IMPACT_EVALUATED who has not already confirmed.
+The report and My challenges show the saved confirmation time. After a successful
+confirmation, **Reload timeline** retries a failed read without resubmitting the
+confirmation. Rejected reports show the reason to the original citizen on both pages.
 
 ## Citizen pages
 
-The submission form groups **Problem details**, **Location** and **Optional evidence**, followed by the public preview. If submission fails, feedback links recognized field errors to the relevant controls and retains the form values. Confirmation links to the saved report and My challenges and explains manual review when applicable.
+The submission form groups **Problem details**, **Location** and **Optional evidence**, followed by the public preview. If submission fails, feedback links recognized field errors to the relevant controls and retains the form values. Confirmation links to the saved report and My challenges and explains manual review when applicable. **Submit another report** and the **Submit challenge** navigation link open a fresh form after submission.
 
 `/submit` accepts problem details, a Leaflet click location, browser geolocation or
 manual coordinates, and optional photo/audio attachments. The existing API wrapper
@@ -88,7 +92,7 @@ require browser permission and a secure context (HTTPS or localhost); unsupporte
 denied access shows a message and leaves manual entry available. Stopping recording
 or leaving the page releases microphone tracks. Transcription sends base64 audio,
 its MIME type and language `en`, enforcing the endpoint's 1 MiB limit. Returned text
-fills the editable description; MANUAL_ENTRY displays the backend message and
+fills an empty description. If text is already present, review the transcript and choose whether to append it, replace the description or keep your text. MANUAL_ENTRY displays the backend message and
 preserves typed text. Selected audio is also attached on submission; it can be removed.
 
 `/my-challenges` paginates the citizen's own reports, showing readable status, next action, rejection reason
@@ -98,28 +102,26 @@ refresh the shared unread badge.
 
 ## Admin pages
 
-Each queue entry shows why it needs review. Admins can compare duplicates from the queue or from an eligible report’s detail page. Compare the newer report against earlier submissions using the candidate IDs, similarity and distance. Merging from detail opens the retained original. On report detail, the submitting citizen and admins can also open the private photo attachment.
+Use **Possible duplicates only** in Moderation or Allocation to filter flagged reports across all pages. Open a report and select **View duplicate candidates** to check earlier reports, including for submissions that were never flagged. **Compare** shows both descriptions, locations, dates, categories, statuses and the combined affected count. A similarity score or word overlap is a clue. Verify that both reports describe the same incident before choosing **Merge reports**. You can also preview an original by report ID. **Keep separate and clear flag** removes the warning without merging and leaves future checks available. Admins can also compare duplicates from an eligible report’s detail page. Merging from detail opens the retained original. On report detail, the submitting citizen and admins can also open the private photo attachment.
 
-`/admin/validation` and `/admin/allocation` provide paginated moderation, allocation
-and overdue queue choices, with the selected queue in the URL. Each report shows its
-AI suggestion, confidence and moderation reason. Unallocated reports support category
-confirmation/editing, duplicate candidates with similarity/distance, explicit merging
-into a selected original, validation, categorization and rejection with a nonblank
-reason. Controls follow the backend state table; server errors remain authoritative.
+The Moderation, Allocation, Overdue and Publication queues use `/admin/validation`, `/admin/allocation`, `/admin/overdue` and `/admin/publication`. Older `?queue=` links redirect to the corresponding queue. Each report shows its
+AI suggestion, confidence and moderation reason. You can confirm the category before
+or after validating a report. If you change the selection, confirm it or restore the previous selection before validating. An early confirmation stays read-only through validation.
+Use **Move to allocation** after validation if you have already confirmed its category. Unallocated
+reports also support duplicate comparison, merging into a selected original and
+rejection with a nonblank reason.
 
-Categorized reports can load ranked universities with scores and reasons, select any
-ranked result or enter another university UUID, then assign. Overdue assignments can
+For categorized reports, expand **Ranking reasons** to compare universities. Selecting a result puts **Assign university** beside that choice. Manual assignment by university UUID is also available. Overdue assignments can
 be recalled into allocation. Mutations show success or backend errors and refresh the
 queue, returning to a previous page if the current page becomes empty.
 
-`/admin/accounts` provisions accounts using a name, phone and organization. With email sign-in enabled, university and industry accounts go through application review, and the phone provisioning form handles government accounts. The admin-only `/api/admin/organizations?type=…` directory lists eligible organizations. The server verifies the organization type when creating the account.
+With email sign-in enabled, `/admin/accounts` opens on **Applications**. Select **Register university** or **Register industry** to create an account directly with a contact name and work email. Both manual registration and application approval let admins choose a matching organization or add one, then send an activation link. **Government account** uses phone sign-in.
 
 ## University pages
 
 The inbox shows the assignment response, lifecycle state and response deadline. When a workspace exists for the signed-in university, **Open project workspace** appears near the report title in both the inbox and report detail. The seeded University 1 account can use **Households need guidance on separating organic waste** to try the workspace directly. Faculty can be ordered by name, and workspace milestones can be ordered by title or due date. Before the university accepts a partial sponsor offer, it can compare the estimate, offer and revised scope. In the project workspace, if the list fails to reload after a milestone saves, reload it before adding another milestone.
 
-`/university/inbox` opens on All assignments and offers Pending, Accepted and
-Declined filters, response deadlines and an overdue marker. Pending assignments
+`/university/inbox` shows current assignments with Pending and Accepted filters, response deadlines and an overdue marker. Declining an assignment returns it to the admin for reassignment and removes it from this inbox. Pending assignments
 can be accepted or declined with a nonblank reason; overdue response controls are
 disabled. Accepted assignments without a project expose the proposal editor,
 generate-draft button and project creation. Generated and template-fallback results
@@ -138,7 +140,7 @@ shared action form; successful transitions refresh the project and allowlist.
 
 Editors require the owning university organization. Proposal saves send only proposal text. **Save impact summary** is a separate action before government impact evaluation; the final government assessment is read-only while proposal edits remain available.
 
-The proposal draft endpoint accepts an accepted assignment or an existing project owned by the signed-in university. In the workspace, generating a draft changes only the editor text. Discard restores the saved proposal. Save proposal persists the reviewed text.
+The proposal draft endpoint accepts an accepted assignment or an existing project owned by the signed-in university. Generating a draft changes only the editor text. **Discard draft** restores the text from before generation, including unsaved edits. **Save proposal** persists the reviewed text.
 
 ## Industry and government pages
 
@@ -168,7 +170,7 @@ sort by descending report count with alphabetical tie-breaking. Charts use their
 required dimensions within a keyboard-focusable scrolling figure, keeping the
 narrow page within its viewport. Tables expose the same counts without chart interaction.
 
-Government leads with linked pending citizen concerns, then project outcomes and analytics. District incident counts exclude merged duplicates and credit an incident to its original report’s district. Report counts include every submission. Status, category (including UNCATEGORIZED), and district counts link to filtered reports using readable labels. Industry counts display organization names. Funding commitments remain separate by currency. The paginated government directory uses `/api/government/projects` to link to project workspaces.
+Government leads with linked pending citizen concerns, then project outcomes and analytics. District incident counts exclude merged duplicates and credit an incident to its original report’s district. Report counts include every submission. Status, category and district labels link to the public explorer only when the group has public reports. The linked results exclude private and merged submissions. Industry counts display organization names. Funding commitments remain separate by currency. The paginated government directory uses `/api/government/projects` to link to project workspaces.
 
 Government project readers can run PILOT, DEPLOYED and IMPACT_EVALUATED only when
 returned by the challenge's allowedTransitions. The shared action form submits the
@@ -187,7 +189,7 @@ For public layout checks, start Vite and run `npm run e2e:public` from `frontend
 
 `npm run e2e:citizen` runs two additional synthetic Chromium checks at 1280 and 320 pixels using the sign-in mode configured in Vite. They check return to submission, keyboard correction links, retained text, failed geolocation and map tiles, private recording consent, manual-review confirmation, report discovery and private reply controls for owner, foreign citizen and anonymous views. These layout fixtures complement the live journeys; they do not establish backend outage or delivery acceptance.
 
-The normal `e2e` script also includes `clarification.spec.ts`: an admin asks about a uniquely titled citizen report, the citizen answers from My challenges, and the admin reads the answer and validates the report. Private history remains readable after validation. The sponsor, voice-note and submit-route correction journeys bring the normal suite to eight tests across five specs.
+The normal `e2e` script also includes `clarification.spec.ts`: an admin asks about a uniquely titled citizen report, the citizen answers from My challenges, and the admin reads the answer and validates the report. Private history remains readable after validation. Including the private-photo and duplicate-merge journey, the normal suite has nine tests across five specs.
 
 Playwright uses installed Chromium, one worker and real UI/API calls. Start the
 mock AI and dev core yourself using the root README commands (core output must
@@ -225,9 +227,10 @@ distinguish the duplicate from the original. It merges into the original,
 checks 10 affected people, selects University 1 regardless of rank, reviews and
 saves a DRAFT proposal, builds a two-faculty team by name in the project workspace,
 completes a prototype milestone, pledges INR 50,000, moves to PROTOTYPE
-(the prerequisite for PILOT), approves PILOT with a reason, and checks all eight
-lifecycle events in order. Acceptance changes the assignment response without
-adding a lifecycle event. `permissions.spec.ts` checks wrong-role/anonymous
+and approves the pilot and deployment. Government records an impact assessment.
+The original citizen follows the notification, confirms the fix and verifies the
+saved confirmation on the report and in My challenges. The test checks all ten
+lifecycle stages and the separate confirmation event in order. `permissions.spec.ts` checks wrong-role/anonymous
 redirects and the actual backend error message for a deliberately wrong OTP.
 Earlier records are retained; tests use unique titles and UI IDs rather than
 assuming empty queues or fixed organization/project IDs.
@@ -250,7 +253,7 @@ database writes outside the UI, or fixed OTPs.
 
 #### Local email browser journey
 
-Start the [local email launcher](../README.md#local-email-launcher) and use the private log directory it prints. Then run this from `frontend/` with the printed log directory in `log_dir`:
+Start the [local email launcher](../docs/operations.md#local-email-launcher) and use the private log directory it prints. Then run this from `frontend/` with the printed log directory in `log_dir`:
 
 ```sh
 E2E_BASE_URL=http://localhost:5174 SIH_CORE_LOG="$log_dir/core.log" SIH_TEST_MAIL_LOG="$log_dir/mail.log" npm run e2e:email
@@ -303,7 +306,7 @@ The private inbox uses `GET /api/sponsor-pilots` with pagination. Actions use `P
 
 ## Pledge delivery and receipt
 
-In the industry dashboard, each owned pledge shows promised, reported delivered and acknowledged received figures. Choose an increment, review it in the displayed unit and confirm the delivery. For a description-only pledge, first set its promised quantity and unit. This measure can be set once.
+In the industry dashboard, each owned pledge shows promised, reported delivered and acknowledged received figures. Choose an increment within the remaining balance, review it in the displayed unit and confirm the delivery. At zero balance, the form disappears and installment history stays available. For a description-only pledge, first set its promised quantity and unit. This measure can be set once.
 
 In the university project workspace, open **Refresh pledge fulfillment**, then **View installment history**. Record a receipt against a specific delivery. Several receipts may acknowledge one delivery in parts, up to its reported value. Government opens the same project summary to compare all three figures and outstanding balances.
 
@@ -321,7 +324,7 @@ Both the project pledge form and the challenge-detail support action send a UUID
 
 The original citizen opens **Issue follow-up** from My challenges or a deployed/impact-evaluated challenge detail. **Report issue persists or recurred** saves a private explanation. A dated Confirm fixed remains a historical observation, and the citizen can report a later recurrence even after confirming it. Only one report can await government review per challenge.
 
-Government opens **Issue reports awaiting government review** on its dashboard, follows the challenge link, opens **Issue follow-up** and records a review note. The panel opens the latest history page so the pending concern is within reach, with previous pages still available. Save/error feedback receives focus and rejected reviews retain the note. The original citizen receives an in-app notice and can read the note in the same panel. After review, another report can be appended. Admins have read access; other citizens, universities, industries and anonymous readers cannot read the exchange.
+Government opens **Issue reports awaiting government review** on its dashboard, follows the challenge link, opens **Issue follow-up** and records a review note. The panel opens the latest history page so the pending concern is within reach, with previous pages still available. Save/error feedback receives focus and rejected reviews retain the note. The original citizen receives an in-app notice and can read the note in the same panel. After review, another report can be appended. The detail page shows issue follow-up to authorized readers after deployment or when history exists. Admins have read access; other citizens, universities, industries and anonymous readers cannot read the exchange.
 
 Government review records follow-up; it does not certify a repair or reopen the lifecycle. Deployment/impact states and dashboard counts remain based on the existing lifecycle. Earlier confirmations, proposals, support and feedback remain intact. Active government accounts share the queue; no district reviewer assignment is introduced.
 
@@ -348,13 +351,13 @@ The submission preview shows the title, description, district, affected count an
 
 The recording starts private. The citizen can opt in during submission or choose **Publish recording** on their report, then use **Withdraw public recording** at any time. **Publish transcript** shares reviewed text separately, including when the recording is private. Private playback uses an authenticated download in the current browser tab. The public player and direct download both enforce the current publication state, including on byte-range requests.
 
-From **My challenges**, citizens can send a private correction or withdrawal request. The **Publication** tab in the admin validation queue lists pending requests, including requests about progressed or merged reports. Admins record a reason for their decision. From report detail admins can also hide sensitive public text, audio or transcripts directly. Moderators can contact the citizen and record how they handled a correction. A visibility decision retains the source report and existing workflow history. Report, media and backup retention periods are awaiting institutional approval.
+From **My challenges**, citizens can send a private correction or withdrawal request. The **Publication** queue lists pending requests, including requests about progressed or merged reports. Admins record a reason for their decision. From report detail admins can also hide sensitive public text, audio or transcripts directly. Moderators can contact the citizen and record how they handled a correction. A visibility decision retains the source report and existing workflow history. Report, media and backup retention periods are awaiting institutional approval.
 
 | API | Contract |
 | --- | --- |
 | `POST /api/challenges` | Optional `publishAudio` boolean for a multipart request with audio. Default is private. |
 | `PUT /api/challenges/{id}/audio-publication` | Owner sends `{publish}`. The response describes the current choice and whether the recording is public. |
-| `GET /api/challenges/{id}/publication` | Paginated private request and decision history for the owner or admin. |
+| `GET /api/challenges/{id}/publication` | Paginated private history for the owner or admin. For admins, `availableDecisions` lists applicable choices for the current content and request. |
 | `POST /api/challenges/{id}/publication` | Owner sends `{type, explanation}`. Type is `CORRECTION` or `WITHDRAWAL`. There can be one pending request per report. |
 | `POST /api/admin/challenges/{id}/publication` | Admin sends `{requestId?, decision, reason}`. Can hide the report, recording or transcript, or close an existing request with its visibility intact. The decision records the moderator and time. |
 

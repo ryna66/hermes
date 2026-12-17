@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
-import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { BrowserRouter, Link, NavLink, Outlet, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router-dom'
 import { AuthProvider } from './auth'
 import { useAuth } from './auth-context'
 import { api, EMAIL_AUTH_ENABLED } from './api'
 import { ErrorDisplay } from './components'
 import { RoleGuard } from './routes'
-import { pages } from './page-routes'
+import { pages, queues } from './page-routes'
 import Login from './Login'
 import { EmailPassword, LinkEmail } from './EmailLogin'
 import { Landing, Explorer } from './public-pages'
@@ -20,15 +20,19 @@ function NotificationsBadge() {
   const {user} = useAuth(); const [count,setCount] = useState<number | null>(null); const [error,setError] = useState<unknown>(null)
   useEffect(() => {
     if (!user) return
-    let active = true; let running = false
+    let active = true; let running = false; let pending = false
     const poll = async () => {
-      if (running) return
+      if (running) { pending = true; return }
+      pending = false
       running = true
       try {
         let page = 0, unread = 0, last = false
         while (!last && active) { const result = await api.notifications({page, size: 100}); unread += result.content.filter(n => !n.readAt).length; last = result.last; page++ }
         if (active) { setCount(unread); setError(null) }
-      } catch (err) { if (active) setError(err) } finally { running = false }
+      } catch (err) { if (active) setError(err) } finally {
+        running = false
+        if (active && pending) void poll()
+      }
     }
     const changed = () => void poll(); window.addEventListener('notifications-changed', changed)
     void poll(); const timer = setInterval(() => void poll(), 60000)
@@ -39,6 +43,17 @@ function NotificationsBadge() {
 }
 function Layout() {
   const {user, logout} = useAuth()
+  const {pathname} = useLocation()
+  const navigation = useNavigationType()
+  const main = useRef<HTMLElement>(null)
+  const previousPath = useRef(pathname)
+  useEffect(() => {
+    if (previousPath.current === pathname) return
+    previousPath.current = pathname
+    if (navigation === 'POP') return
+    main.current?.focus({preventScroll:true})
+    if (window.scrollY) window.scrollTo(0, 0)
+  }, [pathname, navigation])
   const navPages = pages.filter(p => p.path !== '/notifications' && !p.path.includes(':') && (!p.roles || (user && p.roles.includes(user.role))))
   return <>
     <a className="skip-link" href="#main-content">Skip to main content</a>
@@ -60,11 +75,12 @@ function Layout() {
         </li>)}</ul>
       </nav>
     </header>
-    <main id="main-content" className="site-content" tabIndex={-1}><Outlet/></main>
+    <main ref={main} id="main-content" className="site-content" tabIndex={-1}><Outlet/></main>
   </>
 }
 function Placeholder({title}: {title: string}) { const params = useParams(); return <><h1>{title}</h1><p>This page will be implemented in a later milestone.</p>{Object.entries(params).map(([key,value]) => <p key={key}>{key}: {value}</p>)}</> }
 function PageContent({path, title}: {path: string; title: string}) {
+  if (queues.some(q => q.path === path)) return <AdminQueue/>
   switch (path) {
     case '/': return <Landing/>
     case '/explore': return <Explorer/>
@@ -72,8 +88,6 @@ function PageContent({path, title}: {path: string; title: string}) {
     case '/submit': return <SubmitChallenge/>
     case '/my-challenges': return <MyChallenges/>
     case '/notifications': return <Notifications/>
-    case '/admin/validation': return <AdminQueue/>
-    case '/admin/allocation': return <AdminQueue initialQueue="allocation"/>
     case '/admin/accounts': return <AccountProvisioning/>
     case '/universities/:id/departments': return <DepartmentProfile/>
     case '/university/inbox': return <UniversityInbox/>

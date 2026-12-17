@@ -39,6 +39,24 @@ describe('university inbox',() => {
     inbox.mockResolvedValue(page([]));change('Decline reason',' Outside expertise ');fireEvent.submit(form)
     await screen.findByText('No assignments match this response filter.');expect(respond).toHaveBeenCalledWith('c1','DECLINED','Outside expertise');expect(inbox).toHaveBeenCalledTimes(2)
   })
+  it('keeps an in-progress proposal when responding to a different assignment',async()=>{
+    const accepted:Inbox={...item,id:'c2',assignmentResponse:'ACCEPTED'}
+    let finish!: (result:Page<Inbox>)=>void
+    vi.spyOn(api,'inbox').mockResolvedValueOnce(page([accepted,item])).mockImplementation(()=>new Promise(resolve=>{finish=resolve}))
+    vi.spyOn(api,'respond').mockResolvedValue(detail)
+    show()
+    await screen.findByText('Accept assignment')
+    change('Project title','Test borewell')
+    change('Proposal text','Working notes')
+    change('Decline reason','Already assigned elsewhere')
+    fireEvent.click(screen.getByText('Decline assignment'))
+    await screen.findByText('Your assignment was declined.')
+    finish(page([accepted]))
+    await screen.findByRole('button',{name:'Create project'})
+    await waitFor(()=>expect(screen.queryByText('Decline assignment')).toBeNull())
+    expect(screen.getByLabelText('Project title')).toHaveProperty('value','Test borewell')
+    expect(screen.getByLabelText('Proposal text')).toHaveProperty('value','Working notes')
+  })
   it('accepts assignments and exposes proposal creation',async() => {
     let accepted=false
     vi.spyOn(api,'inbox').mockImplementation(({assignmentResponse}={})=>Promise.resolve(page(accepted
@@ -75,7 +93,9 @@ describe('university inbox',() => {
     await screen.findByText('Overdue');expect(screen.getByText('Accept assignment').closest('fieldset')).toHaveProperty('disabled',true)
     expect(screen.getByText(/Response deadline:/).querySelector('time')?.dateTime).toBe(item.responseDeadline)
     fireEvent.click(screen.getByText('Next'));await waitFor(() => expect(inbox).toHaveBeenLastCalledWith({assignmentResponse:'PENDING',page:1,size:20}))
-    for (const response of ['ACCEPTED','DECLINED']) {change('Assignment response',response);await waitFor(() => expect(inbox).toHaveBeenLastCalledWith({assignmentResponse:response,page:0,size:20}))}
+    expect(screen.queryByRole('option',{name:'Declined'})).toBeNull()
+    change('Assignment response','ACCEPTED')
+    await waitFor(() => expect(inbox).toHaveBeenLastCalledWith({assignmentResponse:'ACCEPTED',page:0,size:20}))
   })
   it.each(['GENERATED','TEMPLATE_FALLBACK'])('labels a %s proposal as a draft even if the draft flag is false',async aiStatus => {
     vi.spyOn(api,'inbox').mockResolvedValue(page([{...item,assignmentResponse:'ACCEPTED'}]));const draft=vi.spyOn(api,'draft').mockResolvedValue({proposal:'Generated survey proposal',draft:false,aiStatus});const create=vi.spyOn(api,'createProject').mockResolvedValue(project)
@@ -105,6 +125,21 @@ describe('university inbox',() => {
 })
 describe('department profiles',() => {
   const faculty=[{id:'f1',name:'Dr Water',expertiseTags:['water'],bio:'Researcher',email:'private@example.test'},{id:'f2',name:'Dr Health',expertiseTags:['health'],bio:'Teacher',email:''}]
+  it('discards a new department on cancel and preserves existing faculty', async () => {
+    vi.spyOn(api,'ownDepartments').mockResolvedValue({Engineering:faculty})
+    const save=vi.spyOn(api,'replaceFaculty')
+    show('/universities/org1/departments')
+    await screen.findByText('Dr Water')
+    for (const name of ['Medicine','Engineering']) {
+      change('New department name',name)
+      fireEvent.click(screen.getByText('Add department faculty'))
+      expect(screen.getByText(`Edit ${name}`)).toBeTruthy()
+      fireEvent.click(screen.getByText('Cancel'))
+      expect(screen.queryByText('Medicine')).toBeNull()
+      expect(screen.getByText('Dr Water')).toBeTruthy()
+    }
+    expect(save).not.toHaveBeenCalled()
+  })
   it('shows public grouped faculty without editing controls',async() => {
     const departments=vi.spyOn(api,'departments').mockResolvedValue({Engineering:faculty});show('/universities/org1/departments',null)
     await screen.findByText('Dr Water');expect(departments).toHaveBeenCalledWith('org1');expect(screen.queryByText('Edit my Engineering faculty')).toBeNull()
@@ -156,10 +191,14 @@ describe('project workspace',() => {
   it('can discard a generated draft and explicitly save a reviewed proposal',async() => {
     const edit=vi.spyOn(api,'editProject').mockResolvedValue({...project,proposalText:'Reviewed plan'});workspace();await screen.findByText('Save proposal')
     vi.spyOn(api,'draft').mockResolvedValue({draft:true,aiStatus:'GENERATED',proposal:'New draft'})
+    change('Proposal text','Unsaved changes')
     fireEvent.click(screen.getByText('Generate draft'));await screen.findByText('Discard draft')
     expect(screen.getByLabelText('Proposal text')).toHaveProperty('value','New draft')
+    change('Proposal text','Team edits to draft')
+    expect(screen.getByText('Generate draft')).toHaveProperty('disabled',true)
     fireEvent.click(screen.getByText('Discard draft'))
-    expect(screen.getByLabelText('Proposal text')).toHaveProperty('value',project.proposalText)
+    expect(screen.getByText('Generate draft')).toHaveProperty('disabled',false)
+    expect(screen.getByLabelText('Proposal text')).toHaveProperty('value','Unsaved changes')
     expect(edit).not.toHaveBeenCalled()
     change('Proposal text',' Reviewed plan ');fireEvent.click(screen.getByText('Save proposal'));await screen.findByText('Your proposal was saved.')
     expect(edit).toHaveBeenCalledWith('p1',{proposalText:'Reviewed plan'})

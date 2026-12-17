@@ -152,6 +152,21 @@ class ChallengeFollowUpIntegrationTest {
         var c=challenges.findById(id).orElseThrow();c.setStatus(ChallengeStatus.DEPLOYED);c.setDuplicateOf(challenges.findById(FollowUpMigrationFixture.DEPLOYED).orElseThrow());
         report(id,UUID.randomUUID(),"Merged").expect(409);
     }
+    @Test void followUpControlRequiresPermissionAndDeploymentOrHistory() throws Exception {
+        UUID id=deployed();
+        var challenge=challenges.findById(id).orElseThrow();
+        challenge.setStatus(ChallengeStatus.VALIDATED);
+        for(var role:List.of(ADMIN,GOVERNMENT,CITIZEN))
+            assertFalse(intake.detail(id,actor(role).getId()).followUpAvailable());
+        challenge.setStatus(ChallengeStatus.DEPLOYED);
+        assertTrue(intake.detail(id,actor(ADMIN).getId()).followUpAvailable());
+        var saved=report(id,UUID.randomUUID(),"A private issue").expect(201);
+        review(id,UUID.fromString(saved.get("id").asText()),"Reviewed").expect(200);
+        challenge.setStatus(ChallengeStatus.VALIDATED);
+        assertTrue(intake.detail(id,actor(GOVERNMENT).getId()).followUpAvailable());
+        assertFalse(intake.detail(id,null).followUpAvailable());
+        assertFalse(intake.detail(id,actor(INDUSTRY).getId()).followUpAvailable());
+    }
     @Test void publicResponsesAndNotificationsNeverExposePrivateText() throws Exception {
         UUID id=deployed();var f=report(id,UUID.randomUUID(),"Private sentinel explanation").expect(201);review(id,UUID.fromString(f.get("id").asText()),"Private sentinel note").expect(200);
         for(Role role:Role.values()) {

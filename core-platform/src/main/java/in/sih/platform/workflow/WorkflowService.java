@@ -53,6 +53,7 @@ public class WorkflowService {
         TransitionPolicy.check(c.getStatus(), command.toState(), actor.getRole());
         if (!actor.getActive()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is inactive");
         if (actor.getRole() == Role.UNIVERSITY) requireUniversity(c, actor);
+        require(c.getDuplicateOf() == null, "Continue work on the original report");
         var from = c.getStatus();
         var previousUniversity = c.getAssignedUniversity();
         switch (command.toState()) {
@@ -74,8 +75,10 @@ public class WorkflowService {
                     c.setReassignmentRequired(false);
                     c.setAssignedUniversity(null); c.setAssignedAt(null); c.setResponseDeadline(null); c.setAssignmentResponse(null);
                 } else {
-                    if (command.category() != null) c.setCategory(command.category());
-                    require(c.getCategory() != null, "Category required");
+                    var category = command.category() == null ? c.getCategory() : command.category();
+                    require(category != null, "Category required");
+                    require(!c.isCategoryConfirmed() || c.getCategory() == category, "The category is already confirmed");
+                    c.confirmCategory(category);
                     c.setModerationRequired(false); c.setModerationReason(null);
                 }
             }
@@ -85,7 +88,6 @@ public class WorkflowService {
                 Organization university = organizations.findById(command.universityId())
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "University not found"));
                 require(university.getType() == OrganizationType.UNIVERSITY, "Selected organization must be a university");
-                require(c.getDuplicateOf() == null, "Merged duplicates cannot be allocated");
                 assignments.save(new in.sih.platform.matching.AssignmentRecord(id, university.getId()));
                 c.setReassignmentRequired(false);
                 c.setAssignedUniversity(university); c.setAssignedAt(clock.instant());
@@ -108,8 +110,7 @@ public class WorkflowService {
                                 p.getCurrency() != null && !p.getCurrency().isBlank())));
                 require(valid, "A valid pledge from the acting industry user is required");
             }
-            case PROTOTYPE -> require(milestones.findByProjectId(project(c).getId()).stream()
-                    .anyMatch(m -> m.getStatus() == MilestoneStatus.COMPLETED && m.getOutcome() != null && !m.getOutcome().isBlank()),
+            case PROTOTYPE -> require(hasPrototypeEvidence(project(c).getId()),
                     "Completed milestone with prototype evidence required");
             case IMPACT_EVALUATED -> {
                 requireText(command.impactSummary(), "Impact summary required");
@@ -158,6 +159,10 @@ public class WorkflowService {
             record(c, c.getStatus(), actor, "Citizen confirmed fixed", null);
         }
         return c;
+    }
+    public boolean hasPrototypeEvidence(UUID projectId) {
+        return milestones.findByProjectId(projectId).stream()
+                .anyMatch(m -> m.getStatus() == MilestoneStatus.COMPLETED && m.getOutcome() != null && !m.getOutcome().isBlank());
     }
     private Project project(Challenge c) {
         return projects.findByChallengeId(c.getId()).orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Persisted project required"));

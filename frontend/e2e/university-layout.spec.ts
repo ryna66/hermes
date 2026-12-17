@@ -28,7 +28,7 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
       if (url.searchParams.get('sort') === 'TITLE') rows.sort((a, b) => a.title.localeCompare(b.title))
       return send(pageOf(rows.filter(row=>!filter || row.assignmentResponse===filter)))
     }
-    if(path==='/api/organizations/university/departments')return send({Engineering:[{id:'faculty',name:'Dr Water',expertiseTags:['water'],bio:''}]})
+    if(path==='/api/organizations/university/departments' || path==='/api/university/departments')return send({Engineering:[{id:'faculty',name:'Dr Water',expertiseTags:['water'],bio:''}]})
     if(path==='/api/challenges/report/assignment-response'){accepted=true;return send({})}
     if(path==='/api/sponsor-pilots')return send(pageOf([{challengeId:'pilot',title:'Community water sensor pilot',status:'CATEGORIZED',stage:partial?'PARTIAL':'APPROVED',universityId:'university',sponsorId:'industry',facultyId:'faculty',approach:'Survey two water supply sites.',estimate:'50000.00',offer:'40000.00',estimateMinutes:30,proposalMinutes:null,projectId:null,pledgeId:null,decisions:partial?[]:[{action:'ACCEPT_PARTIAL',actorId:'university',decidedAt:'2026-12-10T00:00:00Z',reason:'Two sites'}]}]))
     if(path==='/api/sponsor-pilots/pilot'){expect(route.request().postDataJSON()).toEqual({action:'ACCEPT_PARTIAL',text:'Two sites'});partial=false;return send({})}
@@ -47,6 +47,14 @@ for(const width of [1280,320]) test(`university decisions and reviewed project w
     return route.fulfill({status:404,json:{message:'No synthetic response for this request.'}})
   })
   await page.goto('/university/inbox')
+  await expect(page.getByRole('option',{name:'Declined'})).toHaveCount(0)
+  await page.getByRole('link',{name:'My departments'}).click()
+  await page.getByLabel('New department name').fill('Water studies')
+  await page.getByRole('button',{name:'Add department faculty'}).click()
+  await page.getByRole('button',{name:'Cancel'}).click()
+  await expect(page.getByText('Water studies',{exact:true})).toHaveCount(0)
+  await expect(page.getByText('Dr Water',{exact:true})).toBeVisible()
+  await page.goBack()
   const assignments=page.locator('.assignment-list > article')
   await expect(assignments).toHaveCount(2)
   await expect(assignments.first().getByRole('heading',{level:2})).toHaveText(title)

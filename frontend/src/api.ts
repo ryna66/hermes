@@ -38,8 +38,8 @@ type SortedPaging = Paging & { sort?: ListOrder }
 function query(params: object = {}) { const q = new URLSearchParams(); Object.entries(params).forEach(([k,v]) => { if (v !== undefined && v !== null) q.set(k, String(v)) }); return q.size ? `?${q}` : '' }
 const id = encodeURIComponent
 export const api = {
-  register: (name: string, phone: string) => request<{expiresAt: string}>('/auth/register', 'POST', { name, phone }),
-  requestOtp: (phone: string) => request<{expiresAt: string}>('/auth/otp/request', 'POST', { phone }),
+  register: (name: string, phone: string) => request<T.PhoneCode>('/auth/register', 'POST', { name, phone }),
+  requestOtp: (phone: string) => request<T.PhoneCode>('/auth/otp/request', 'POST', { phone }),
   verifyOtp: (phone: string, otp: string) => request<T.Token>('/auth/otp/verify', 'POST', { phone, otp }),
   emailRegister: (name: string, email: string) => request<void>('/auth/email/register', 'POST', {name, email}),
   emailActivation: (email: string) => request<void>('/auth/email/activation/request', 'POST', {email}),
@@ -51,6 +51,8 @@ export const api = {
   emailVerify: (challengeId: string, code: string) => request<T.Token>('/auth/email/login/verify', 'POST', {challengeId, code}),
   linkEmail: (email: string) => request<void>('/auth/email/link', 'POST', {email}),
   partnerApply: (input: T.PartnerInput) => request<T.PartnerStatus>('/partner-applications', 'POST', input),
+  registerPartner: (input: T.PartnerRegistration) =>
+    request<{accountId: string; activationDelivery: 'SENT' | 'FAILED'}>('/admin/partners', 'POST', input),
   partnerStatus: (referenceCode: string) => request<T.PartnerStatus>('/partner-applications/status', 'POST', {referenceCode}),
   partnerApplications: (status: T.ApplicationStatus, page: number, sort?: ListOrder) => request<T.Page<T.PartnerReview>>(
     '/admin/partner-applications' + query({status, page, size:20, sort})),
@@ -81,12 +83,13 @@ export const api = {
   reportIssue: (uuid: string, explanation: string, submissionKey: string) => request<T.ChallengeFollowUp>(`/challenges/${id(uuid)}/follow-ups`, 'POST', {explanation,submissionKey}),
   reviewIssue: (uuid: string, followUpId: string, reviewNote: string) => request<T.ChallengeFollowUp>(`/challenges/${id(uuid)}/follow-ups/${id(followUpId)}/review`, 'POST', {reviewNote}),
   pendingFollowUps: (page=0, sort?: ListOrder) => request<T.Page<T.PendingFollowUp>>('/government/follow-ups'+query({page,size:20,sort})),
-  adminChallenges: (params: SortedPaging & {queue?: 'moderation' | 'allocation' | 'overdue' | 'publication'} = {}) => request<T.Page<T.Review>>('/admin/challenges' + query(params)),
+  adminChallenges: (params: SortedPaging & {duplicatesOnly?: boolean; queue?: 'moderation' | 'allocation' | 'overdue' | 'publication'} = {}) => request<T.Page<T.Review>>('/admin/challenges' + query(params)),
   publicationHistory: (challengeId: string, params: Paging = {}) => request<T.PublicationHistory>(`/challenges/${id(challengeId)}/publication` + query(params)),
   publicationRequest: (challengeId: string, type: T.PublicationRequest, explanation: string) => request<T.PublicationEntry>(`/challenges/${id(challengeId)}/publication`, 'POST', { type, explanation }),
   moderatePublication: (challengeId: string, decision: T.PublicationDecision, reason: string, requestId?: string) => request<T.PublicationEntry>(`/admin/challenges/${id(challengeId)}/publication`, 'POST', { requestId, decision, reason }),
   chooseAudioPublication: (challengeId: string, publish: boolean) => request<T.Challenge>(`/challenges/${id(challengeId)}/audio-publication`, 'PUT', { publish }),
-  duplicates: (uuid: string) => request<{id: string; title: string; similarity: number; distanceKm: number}[]>(`/admin/challenges/${id(uuid)}/duplicates`),
+  duplicates: (uuid: string) => request<T.DuplicateCandidate[]>(`/admin/challenges/${id(uuid)}/duplicates`),
+  keepSeparate: (uuid: string) => request<T.Review>(`/admin/challenges/${id(uuid)}/duplicate-flag`, 'DELETE'),
   universityMatches: (uuid: string) => request<T.Match[]>(`/admin/challenges/${id(uuid)}/university-matches`),
   merge: (uuid: string, originalId: string) => request<T.Review>(`/admin/challenges/${id(uuid)}/merge`, 'POST', {originalId}),
   classify: (uuid: string, category: T.Category) => request<T.Review>(`/admin/challenges/${id(uuid)}/classification`, 'PATCH', {category}),

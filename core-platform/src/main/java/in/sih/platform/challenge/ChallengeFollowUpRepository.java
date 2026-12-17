@@ -9,6 +9,7 @@ public interface ChallengeFollowUpRepository extends JpaRepository<ChallengeFoll
     Optional<ChallengeFollowUp> findByIdAndChallengeId(UUID id,UUID challengeId);
     Optional<ChallengeFollowUp> findByChallengeIdAndSubmissionKey(UUID challengeId,UUID submissionKey);
     boolean existsByChallengeIdAndReviewedAtIsNull(UUID challengeId);
+    boolean existsByChallengeId(UUID challengeId);
     interface Pending {
         UUID getId(); UUID getChallengeId(); String getTitle(); String getDistrict(); java.time.Instant getCreatedAt();
     }

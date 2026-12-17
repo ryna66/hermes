@@ -51,6 +51,7 @@ describe('private clarification panel',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Send clarification question'}))
     expect(await screen.findByText('Question: Which tap is affected?')).toBeTruthy()
     expect(post).toHaveBeenCalledWith('c1','Which tap is affected?')
+    expect(screen.getByText(/1 question$/)).toBeTruthy()
     expect(changed).toHaveBeenCalledTimes(1)
     expect(screen.queryByLabelText('Clarification question')).toBeNull()
     expect(screen.getByText('Your clarification was saved.')).toBeTruthy()

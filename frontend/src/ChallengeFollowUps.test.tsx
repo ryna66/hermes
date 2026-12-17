@@ -31,6 +31,7 @@ describe('private issue follow-up',()=>{
     const {get,changed}=await show();const post=vi.spyOn(api,'reportIssue').mockResolvedValue(entry)
     get.mockResolvedValue(history([entry],false));write('What persists or recurred?','  The leak recurred  ');submit()
     await screen.findByText('Citizen report: The leak recurred')
+    expect(screen.getByText(/1 report$/)).toBeTruthy()
     expect(post).toHaveBeenCalledWith('c1','The leak recurred',expect.stringMatching(/^[0-9a-f-]{36}$/i))
     expect(changed).toHaveBeenCalledOnce();expect(screen.queryByLabelText('What persists or recurred?')).toBeNull()
     expect(screen.getByText('Awaiting government review')).toBeTruthy()

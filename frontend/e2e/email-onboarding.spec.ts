@@ -18,20 +18,21 @@ async function mailValue(address: string, content: RegExp, offset = 0) {
   return value
 }
 
-async function activate(page: Page, email: string) {
-  const token = await mailValue(email, /#([\w-]{43})/)
-  await page.goto(`/activate-account#${token}`)
+async function savePassword(page: Page, email: string, action: 'activate-account' | 'reset-password', passphrase: string) {
+  const link = await mailValue(email, new RegExp(`(http://localhost:\\d+/${action}#[\\w-]{43})`))
+  expect(new URL(link).origin).toBe(new URL(page.url()).origin)
+  await page.goto(link)
   await expect.poll(() => new URL(page.url()).hash.length).toBe(0)
-  await page.getByLabel('New password', {exact: true}).fill(password)
-  await page.getByLabel('Confirm password', {exact: true}).fill(password)
+  await page.getByLabel('New password', {exact: true}).fill(passphrase)
+  await page.getByLabel('Confirm password', {exact: true}).fill(passphrase)
   await page.getByRole('button', {name: 'Save password', exact: true}).click()
   await expect(page.getByText('Your password was saved.')).toBeVisible()
 }
 
-async function signIn(page: Page, email: string, returnFromReport = false) {
+async function signIn(page: Page, email: string, returnFromReport = false, passphrase = password) {
   await page.goto(returnFromReport ? '/submit' : '/login')
   await page.getByLabel('Email', {exact: true}).fill(email)
-  await page.getByLabel('Password', {exact: true}).fill(password)
+  await page.getByLabel('Password', {exact: true}).fill(passphrase)
   const offset = (await stat(mailLog!)).size
   await page.getByRole('button', {name: 'Send sign-in code', exact: true}).click()
   const code = await mailValue(email, /code is (\d{6})/, offset)
@@ -53,6 +54,77 @@ async function apply(page: Page, email: string, name: string, role: 'UNIVERSITY'
   return (await page.locator('code').textContent())!
 }
 
+async function registerCitizen(page: Page, email: string) {
+  await page.goto('/login')
+  await page.getByRole('button', {name: 'Create a citizen account'}).click()
+  await page.getByLabel('Name', {exact: true}).fill('Pilot citizen')
+  await page.getByLabel('Email', {exact: true}).fill(email)
+  await page.getByRole('button', {name: 'Send link'}).click()
+  await expect(page.getByRole('status').filter({hasText: 'check your inbox'})).toBeVisible()
+  await savePassword(page, email, 'activate-account', password)
+}
+
+test('forgot password replaces the old password and returns to sign-in', async ({page}) => {
+  const email = `reset-${Date.now()}@example.invalid`
+  const replacement = 'Replacement synthetic passphrase'
+  await registerCitizen(page, email)
+  await page.getByRole('link', {name: 'Sign in', exact: true}).click()
+  await page.getByRole('button', {name: 'Forgot password'}).click()
+  await page.getByLabel('Email', {exact: true}).fill(email)
+  await page.getByRole('button', {name: 'Send link'}).click()
+  await expect(page.getByRole('status')).toContainText('password reset link')
+  await signIn(page, email)
+  await savePassword(page, email, 'reset-password', replacement)
+  await expect(page.getByRole('button', {name: 'Log out'})).toHaveCount(0)
+  await page.getByRole('link', {name: 'Sign in', exact: true}).click()
+  await page.getByLabel('Email', {exact: true}).fill(email)
+  await page.getByLabel('Password', {exact: true}).fill(password)
+  await page.getByRole('button', {name: 'Send sign-in code'}).click()
+  await expect(page.getByRole('alert')).toContainText('Invalid credentials')
+  await signIn(page, email, false, replacement)
+})
+
+test('admin reviews applications separately from manual partner registration', async ({page, browser}) => {
+  await page.goto('/login')
+  const otp = await requestOtp(page, phones.ADMIN)
+  await page.getByLabel('OTP', {exact: true}).fill(otp)
+  await page.getByRole('button', {name: 'Verify and log in'}).click()
+  await expect(page.locator('header')).toContainText('(ADMIN)')
+  await page.goto('/admin/accounts')
+  const status = page.getByLabel('Application status')
+  await status.selectOption('APPROVED')
+  await expect(page.getByRole('button', {name: 'Create account'})).toHaveCount(0)
+  const partner = await browser.newPage()
+  await partner.goto('/login')
+  for (const type of ['university', 'industry']) {
+    const email = `manual-${type}-${Date.now()}@example.invalid`
+    await page.getByRole('button', {name: `Register ${type}`}).click()
+    await expect(status).toBeHidden()
+    await page.getByLabel('Contact name').fill('Partner contact')
+    await page.getByLabel('Work email').fill(email)
+    if (type === 'university') {
+      await page.getByRole('button', {name: 'Add a new organization'}).click()
+      await page.getByLabel('Organization name').fill(`New campus ${Date.now()}`)
+      await page.getByLabel('Address').fill('Ranchi')
+      await page.getByLabel('Description').fill('Test campus')
+      await page.getByLabel('Latitude').fill('23.3')
+      await page.getByLabel('Longitude').fill('85.3')
+    } else {
+      await page.getByRole('combobox', {name: 'Organization'}).selectOption({label: 'Industry 1'})
+    }
+    await page.getByRole('button', {name: 'Create account'}).click()
+    await expect(page.getByText('Account created and activation email sent.')).toBeVisible()
+    await page.getByRole('button', {name: 'Applications', exact: true}).click()
+    await expect(status).toHaveValue('APPROVED')
+    await expect(page.getByLabel('Work email')).toHaveCount(0)
+    await savePassword(partner, email, 'activate-account', password)
+    await signIn(partner, email)
+    await expect(partner.locator('header')).toContainText(`(${type.toUpperCase()})`)
+    await partner.getByRole('button', {name: 'Log out'}).click()
+  }
+  await partner.close()
+})
+
 test('email citizen and approved partners can activate and sign in', async ({browser}) => {
   const civic = await browser.newPage({viewport: {width: 390, height: 844}})
   const admin = await browser.newPage()
@@ -62,13 +134,7 @@ test('email citizen and approved partners can activate and sign in', async ({bro
   const university = `university-${stamp}@example.invalid`
   const industry = `industry-${stamp}@example.invalid`
   const rejected = `rejected-${stamp}@example.invalid`
-  await civic.goto('/login')
-  await civic.getByRole('button', {name: 'Create a citizen account'}).click()
-  await civic.getByLabel('Name', {exact: true}).fill('Pilot citizen')
-  await civic.getByLabel('Email', {exact: true}).fill(citizen)
-  await civic.getByRole('button', {name: 'Send link'}).click()
-  await expect(civic.getByRole('status').filter({hasText: 'check your inbox'})).toBeVisible()
-  await activate(civic, citizen)
+  await registerCitizen(civic, citizen)
   await signIn(civic, citizen, true)
   await expect(civic).toHaveURL(/\/submit$/)
   const title = uniqueTitle('Email sign-in pilot report')
@@ -116,11 +182,11 @@ test('email citizen and approved partners can activate and sign in', async ({bro
   await partner.getByLabel('Private reference').fill(deniedReference)
   await partner.getByRole('button', {name: 'Check status', exact: true}).click()
   await expect(partner.getByText('Affiliation could not be verified.')).toBeVisible()
-  await activate(partner, university)
+  await savePassword(partner, university, 'activate-account', password)
   await signIn(partner, university)
   await expect(partner).toHaveURL(/\/university\/inbox$/)
   await partner.getByRole('button', {name: 'Log out', exact: true}).click()
-  await activate(partner, industry)
+  await savePassword(partner, industry, 'activate-account', password)
   await signIn(partner, industry)
   await expect(partner).toHaveURL(/\/industry$/)
   await Promise.all([civic.close(), admin.close(), partner.close()])

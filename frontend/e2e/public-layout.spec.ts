@@ -27,6 +27,8 @@ for (const width of [1280, 320]) test(`public discovery and recovery at ${width}
   await expect(page.getByRole('link',{name:'Browse reports'})).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/\/explore$/)
+  await expect(page.getByRole('main')).toBeFocused()
+  expect(await page.evaluate(()=>window.scrollY)).toBe(0)
   await page.getByLabel('District',{exact:true}).fill('Gumla')
   await page.getByRole('combobox',{name:'Category',exact:true}).selectOption('WATER_SANITATION')
   await page.getByRole('combobox',{name:'Status',exact:true}).selectOption('VALIDATED')
@@ -75,11 +77,16 @@ for (const width of [1280, 320]) test(`public discovery and recovery at ${width}
   fail = false
   await page.getByRole('button',{name:'Retry loading reports'}).click()
   await expect(page.getByRole('link',{name:title})).toBeVisible()
+  await page.goto('/explore?status=SUBMITTED&district=Gumla')
+  await expect(page.getByText(/Submitted reports are private/)).toBeVisible()
+  await expect(page.getByRole('option',{name:/Submitted|Rejected/})).toHaveCount(0)
+  await expect(page.getByLabel('District',{exact:true})).toHaveValue('Gumla')
 })
 
 test('signed-in navigation wraps and has one notification destination for every role',async ({page})=>{
   await page.addInitScript(()=>sessionStorage.setItem('sih.auth',JSON.stringify({accessToken:'synthetic-layout-session',tokenType:'Bearer',expiresAt:new Date(Date.now()+3600000).toISOString()})))
   let role='CITIZEN'
+  const destinations: Record<string,string> = {CITIZEN:'/submit',ADMIN:'/admin/validation',UNIVERSITY:'/university/inbox',INDUSTRY:'/industry',GOVERNMENT:'/government'}
   const emptyPage = {content:[],number:0,size:100,totalElements:0,totalPages:0,last:true}
   await page.route('**/api/users/me',route=>route.fulfill({json:{id:'layout-user',name:'Synthetic reader with a long display name',role}}))
   await page.route('**/api/notifications?*',route=>route.fulfill({json:emptyPage}))
@@ -89,6 +96,7 @@ test('signed-in navigation wraps and has one notification destination for every 
     await page.goto('/')
     await expect(page.getByRole('link',{name:'Notifications (0 unread)',exact:true})).toBeVisible()
     await expect(page.getByRole('link',{name:/Notifications/})).toHaveCount(1)
+    await expect(page.locator('.home-primary')).toHaveAttribute('href',destinations[role])
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width)
   }
 })

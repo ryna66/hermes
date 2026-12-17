@@ -15,5 +15,5 @@ export function OrganizationPicker({type, name="organizationId", label="Organiza
   function load(next: number) {setResult(null);setError(null);setPage(next);setRetry(r=>r+1)}
   return <><label>{label} <select key={page} name={name} required defaultValue=""><option value="">Choose an organization</option>{result?.content.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
     <ErrorDisplay error={error}/>{error ? <button type="button" onClick={()=>load(page)}>Retry organizations</button> : !result && <Loading/>}
-    {result && <>{!result.content.length && <p>No matching organizations.</p>}<button type="button" disabled={!page} onClick={()=>load(page-1)}>Previous organizations</button><button type="button" disabled={result.last} onClick={()=>load(page+1)}>Next organizations</button></>}</>
+    {result && <>{!result.content.length && <p>No matching organizations.</p>}{(page > 0 || !result.last) && <><button type="button" disabled={!page} onClick={()=>load(page-1)}>Previous organizations</button><button type="button" disabled={result.last} onClick={()=>load(page+1)}>Next organizations</button></>}</>}</>
 }

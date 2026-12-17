@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { login, phones, requestOtp, uniqueTitle } from './helpers.ts'
+import { login, phones, phoneSignIn, requestOtp, uniqueTitle } from './helpers.ts'
 
 test('citizen returns from sign-in, corrects the report and finds it again',async({page})=>{
   await page.goto('/submit')
@@ -39,7 +39,11 @@ test('logged-out visitor to a protected route reaches login', async ({ page }) =
   // Each test receives an isolated browser context with no saved authentication.
   await page.goto('/admin/allocation')
   await expect(page).toHaveURL(/\/login$/)
-  await expect(page.getByRole('button', { name: 'Request OTP', exact: true })).toBeVisible()
+  await expect(phoneSignIn(page)).toBeVisible()
+  const code=await requestOtp(page,phones.ADMIN)
+  await page.getByLabel('OTP',{exact:true}).fill(code)
+  await page.getByRole('button',{name:'Verify and log in'}).click()
+  await expect(page).toHaveURL(/\/admin\/allocation$/)
 })
 
 test('wrong OTP displays the actual backend message', async ({ page }) => {

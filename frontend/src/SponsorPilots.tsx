@@ -12,12 +12,22 @@ const stageLabels:Record<SponsorPilot['stage'],string>={INVITED:'Invited',ESTIMA
 
 export function PilotInvitation({id,perform}:{id:string;perform:(action:()=>Promise<unknown>,message:string)=>Promise<void>}) {
   const [open,setOpen]=useState(false)
-  return open ? <form onSubmit={e=>{
+  if (!open) return <button type="button" onClick={()=>setOpen(true)}>Invite a university and sponsor</button>
+  function send(e:FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const form=new FormData(e.currentTarget)
-    void perform(()=>api.pilotAction(id,{action:'INVITE',universityId:form.get('universityId'),sponsorId:form.get('sponsorId')}),'Pilot invitation sent.')
-  }}><OrganizationPicker type="UNIVERSITY" label="Pilot university" name="universityId"/><OrganizationPicker type="INDUSTRY" label="Pilot sponsor" name="sponsorId"/><button>Send pilot invitation</button></form> :
-    <button type="button" onClick={()=>setOpen(true)}>Invite a university and sponsor</button>
+    const form=e.currentTarget
+    const data=new FormData(form)
+    const university=form.querySelector<HTMLSelectElement>('select[name="universityId"]')!
+    void perform(()=>api.pilotAction(id,{action:'INVITE',universityId:data.get('universityId'),sponsorId:data.get('sponsorId')}),
+      `Pilot invitation sent to ${university.selectedOptions[0].text}.`)
+  }
+  return <form className="pilot-invitation" aria-label="Pilot invitation" onSubmit={send}>
+    <h4>Pilot invitation</h4>
+    <OrganizationPicker type="UNIVERSITY" label="Pilot university" name="universityId"/>
+    <OrganizationPicker type="INDUSTRY" label="Pilot sponsor" name="sponsorId"/>
+    <button className="primary-action" type="submit">Send invitation to university</button>
+    <button type="button" onClick={()=>setOpen(false)}>Cancel</button>
+  </form>
 }
 
 function PilotCase({pilot,role,changed}:{pilot:SponsorPilot;role:Role;changed:()=>void}) {

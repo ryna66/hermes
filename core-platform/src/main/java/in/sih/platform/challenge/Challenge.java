@@ -22,6 +22,8 @@ public class Challenge extends MutableEntity {
     private double longitude;
     @Enumerated(EnumType.STRING) @Column(name = "category", nullable = true)
     private Category category;
+    @Column(name = "category_confirmed", nullable = false)
+    private boolean categoryConfirmed;
     @Enumerated(EnumType.STRING) @Column(name = "suggested_category", nullable = true)
     private Category suggestedCategory;
     @Column(name = "classification_confidence", nullable = true)
@@ -128,6 +130,11 @@ public class Challenge extends MutableEntity {
     public void setLongitude(double longitude) { this.longitude = longitude; }
     public Category getCategory() { return category; }
     public void setCategory(Category category) { this.category = category; }
+    public boolean isCategoryConfirmed() { return categoryConfirmed; }
+    public void confirmCategory(Category category) {
+        this.category = category;
+        this.categoryConfirmed = true;
+    }
     public Category getSuggestedCategory() { return suggestedCategory; }
     public void setSuggestedCategory(Category suggestedCategory) { this.suggestedCategory = suggestedCategory; }
     public Double getClassificationConfidence() { return classificationConfidence; }

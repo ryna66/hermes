@@ -2,7 +2,7 @@ package in.sih.platform.auth;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import java.time.Instant;
+import in.sih.platform.auth.OtpService.OtpResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,15 +17,14 @@ public class AuthController {
     public record OtpRequest(@NotNull @Pattern(regexp = "\\+?[0-9]{10,15}") String phone) { }
     public record OtpVerification(@NotNull @Pattern(regexp = "\\+?[0-9]{10,15}") String phone,
             @NotNull @Pattern(regexp = "[0-9]{6}") String otp) { }
-    public record OtpResponse(Instant expiresAt) { }
 
     @PostMapping("/register") @ResponseStatus(HttpStatus.CREATED)
     public OtpResponse register(@Valid @RequestBody Registration request) {
-        return new OtpResponse(auth.register(request.name(), request.phone()));
+        return auth.register(request.name(), request.phone());
     }
     @PostMapping("/otp/request")
     public OtpResponse request(@Valid @RequestBody OtpRequest request) {
-        return new OtpResponse(auth.requestOtp(request.phone()));
+        return auth.requestOtp(request.phone());
     }
     @PostMapping("/otp/verify")
     public AuthService.TokenResponse verify(@Valid @RequestBody OtpVerification request) {

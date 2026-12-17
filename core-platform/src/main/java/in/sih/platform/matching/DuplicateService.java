@@ -3,7 +3,11 @@ package in.sih.platform.matching;
 import in.sih.platform.challenge.*;
 import in.sih.platform.user.*;
 import in.sih.platform.workflow.WorkflowService;
+import java.text.Normalizer;
+import java.time.Instant;
 import java.util.*;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,19 +24,63 @@ public class DuplicateService {
             @Value("${matching.duplicate-radius-km:10}") double radius) {
         this.challenges=challenges; this.vectors=vectors; this.geo=geo; this.threshold=threshold; this.radius=radius;
     }
-    public record Candidate(UUID id, String title, double similarity, double distanceKm) { }
-    public List<Candidate> candidates(Challenge c) {
-        if (c.getEmbeddingModel()==null || c.getEmbeddingText()==null) return List.of();
-        // A degree of latitude spans over 110 km. This band includes the boundary, poles and date line.
-        double span=radius/110.0;
-        return challenges.nearby(c.getId(),c.getEmbeddingModel(),c.getCreatedAt(),c.getLatitude()-span,c.getLatitude()+span).stream()
-            .map(o -> {
-                Double score=vectors.compare(c,o);
-                double distance=geo.distanceKm(c.getLatitude(),c.getLongitude(),o.getLatitude(),o.getLongitude());
-                return score!=null && score>=threshold && distance<=radius ? new Candidate(o.getId(),o.getTitle(),score,distance) : null;
-            }).filter(Objects::nonNull).sorted(Comparator.comparingDouble(Candidate::similarity).reversed().thenComparing(Candidate::id)).toList();
+    public enum Method { WORD_OVERLAP, EMBEDDING }
+    public record Candidate(UUID id, String title, String description, String district, Category category,
+                            ChallengeStatus status, Instant createdAt, int affectedPeople,
+                            double similarity, double distanceKm, Method method) { }
+
+    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N}]*");
+
+    private static List<String> words(Challenge c) {
+        String text = Normalizer.normalize(c.getTitle() + " " + c.getDescription(), Normalizer.Form.NFKC);
+        return WORD.matcher(text.toLowerCase(Locale.ROOT)).results().map(m -> m.group()).toList();
     }
-    public void flag(Challenge c) { c.setDuplicateCandidate(!candidates(c).isEmpty()); }
+
+    private static double overlap(List<String> source, List<String> other) {
+        if (source.isEmpty()) return 0;
+        if (source.equals(other)) return 1;
+        var shared = new HashSet<>(source);
+        var terms = new HashSet<>(other);
+        int total = shared.size() + terms.size();
+        shared.retainAll(terms);
+        // Avoid matching short, generic fragments on just one or two common words.
+        return shared.size() < 4 ? 0 : 2.0 * shared.size() / total;
+    }
+
+    private static boolean hasSemanticVector(Challenge c) {
+        return c.getEmbeddingText() != null && c.getEmbeddingModel() != null
+                && !c.getEmbeddingModel().startsWith("mock-hash-");
+    }
+
+    private Stream<Candidate> matches(Challenge c) {
+        // A degree of latitude spans over 110 km. This band includes the boundary, poles and date line.
+        double span = radius / 110.0;
+        var source = words(c);
+        return challenges.nearby(c.getId(), c.getCreatedAt(), c.getLatitude()-span, c.getLatitude()+span).stream()
+            .map(o -> {
+                double distance = geo.distanceKm(c.getLatitude(), c.getLongitude(), o.getLatitude(), o.getLongitude());
+                if (distance > radius) return null;
+                boolean semantic = hasSemanticVector(c) && hasSemanticVector(o);
+                Double score;
+                if (semantic) score = vectors.compare(c, o);
+                else score = overlap(source, words(o));
+                if (score == null || score < threshold || (!semantic && score == 0)) return null;
+                return new Candidate(o.getId(), o.getTitle(), o.getDescription(), o.getDistrict(), o.getCategory(),
+                        o.getStatus(), o.getCreatedAt(), o.getAffectedPeople(), score, distance,
+                        semantic ? Method.EMBEDDING : Method.WORD_OVERLAP);
+            }).filter(Objects::nonNull);
+    }
+
+    public List<Candidate> candidates(Challenge c) {
+        // Proximity can break a close match, but never qualify a report on its own.
+        return matches(c).sorted(Comparator.comparingDouble((Candidate m) ->
+                m.similarity() - (radius > 0 ? 0.1 * m.distanceKm() / radius : 0)).reversed()
+                .thenComparingDouble(Candidate::distanceKm).thenComparing(Candidate::createdAt)
+                .thenComparing(Candidate::id)).toList();
+    }
+
+    public void flag(Challenge c) { c.setDuplicateCandidate(matches(c).findAny().isPresent()); }
+
     public Challenge merge(UUID duplicateId, UUID originalId, User actor) {
         WorkflowService.requireRole(actor,Role.ADMIN);
         WorkflowService.require(!duplicateId.equals(originalId),"Cannot merge a challenge into itself");
@@ -46,6 +94,7 @@ public class DuplicateService {
         if (duplicate.getDuplicateOf()!=null) {
             WorkflowService.require(duplicate.getDuplicateOf().getId().equals(original.getId()),"Already merged elsewhere"); return duplicate;
         }
+        WorkflowService.require(original.getStatus()!=ChallengeStatus.REJECTED,"Cannot merge into a rejected report");
         WorkflowService.require(original.getDuplicateOf()==null,"Original is already a duplicate");
         WorkflowService.require(duplicate.getStatus()==ChallengeStatus.SUBMITTED || duplicate.getStatus()==ChallengeStatus.VALIDATED || duplicate.getStatus()==ChallengeStatus.CATEGORIZED,"Only unallocated challenges can be merged");
         WorkflowService.require(!challenges.existsByDuplicateOfId(duplicate.getId()),"Cannot merge an original with linked duplicates");

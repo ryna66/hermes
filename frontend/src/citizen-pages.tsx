@@ -38,10 +38,12 @@ export function MyChallenges() {
     <div className="report-tools"><Link to="/submit">Report a problem</Link><button onClick={()=>setReload(n=>n+1)}>{error ? 'Retry loading my challenges' : 'Refresh my challenges'}</button></div>
     <SortSelect value={sort} titleLabel="Title A–Z" onChange={order => {setSort(order);setPage(0)}}/>
     <ErrorDisplay error={error}/>{!result && !error && <Loading/>}{result && <>{result.content.length ? <ul className="report-list">{result.content.map(c => <li key={c.id}>
-      <h2><Link to={`/challenges/${encodeURIComponent(c.id)}`}>{c.title}</Link></h2><p>Status: {statusLabels[c.status]}</p>
+      <h2><Link to={`/challenges/${encodeURIComponent(c.id)}`}>{c.title}</Link></h2><p>Status: {c.merged ? 'Merged' : statusLabels[c.status]}</p>
+      {c.fixedConfirmedAt ? <p>Confirmed fixed on <time dateTime={c.fixedConfirmedAt}>{new Date(c.fixedConfirmedAt).toLocaleString()}</time>.</p>
+        : ['DEPLOYED','IMPACT_EVALUATED'].includes(c.status) && <p>Open the report to confirm the fix or use issue follow-up if the problem persists.</p>}
       {c.status === 'REJECTED' && <p>Rejection reason: {c.rejectionReason || 'No reason provided.'}</p>}
       <NextAction action={c.nextAction}/>{c.clarificationPending && <p><strong>Reply needed: private clarification.</strong></p>}
-      <ClarificationPanel challengeId={c.id} status={c.status} changed={refresh}/>
+      <ClarificationPanel challengeId={c.id} status={c.status} merged={c.merged} changed={refresh}/>
       {c.followUpPending && <p>Issue report awaiting government review.</p>}{(['DEPLOYED','IMPACT_EVALUATED'].includes(c.status) || c.followUpPending) && <ChallengeFollowUps challengeId={c.id} changed={refresh}/>}
       <PublicationPanel id={c.id}/>
     </li>)}</ul> : <p>No challenges submitted.</p>}<Pagination result={result} change={setPage}/></>}</div>
@@ -50,13 +52,14 @@ export function Notifications() {
   const [sort,setSort]=useState<ListOrder>()
   const [page, setPage] = useState(0); const [result, setResult] = useState<Page<Notification> | null>(null)
   const [error, setError] = useState<unknown>(null); const [reading, setReading] = useState<string | null>(null)
+  const [reload,setReload]=useState(0)
   const generation = useRef(0)
   useEffect(() => {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results/errors while synchronizing a new external API request.
     const current = ++generation.current; setResult(null); setError(null)
     api.notifications({page, size:20,...(sort && {sort})}).then(p => {if (generation.current === current) setResult(p)}).catch(e => {if (generation.current === current) setError(e)})
     return () => {generation.current = current + 1}
-  }, [page,sort])
+  }, [page,sort,reload])
   async function read(id: string) {
     setReading(id); setError(null); const current = generation.current
     try {
@@ -67,5 +70,6 @@ export function Notifications() {
   }
   return <div className="citizen-content"><h1>Notifications</h1>
     <SortSelect value={sort} onChange={order => {setSort(order);setPage(0)}}/>
-    <ErrorDisplay error={error}/>{!result && !error && <Loading/>}{result && <>{result.content.length ? <ul className="report-list">{result.content.map(n => <li key={n.id}><p>{n.message}</p><time dateTime={n.createdAt}>{n.createdAt}</time>{n.challengeId && <p><Link to={`/challenges/${encodeURIComponent(n.challengeId)}`}>View challenge</Link></p>}{n.readAt ? <p>Read</p> : <><p>Unread</p><button disabled={reading !== null} onClick={() => void read(n.id)}>{reading === n.id ? 'Marking as read…' : 'Mark as read'}</button></>}</li>)}</ul> : <p>No notifications.</p>}<Pagination result={result} change={setPage}/></>}</div>
+    {error != null && !result && <button onClick={()=>setReload(n=>n+1)}>Retry loading notifications</button>}
+    <ErrorDisplay error={error}/>{!result && !error && <Loading/>}{result && <>{result.content.length ? <ul className="report-list">{result.content.map(n => <li key={n.id}><p>{n.message}</p><time dateTime={n.createdAt}>{new Date(n.createdAt).toLocaleString()}</time>{n.challengeId && <p><Link to={`/challenges/${encodeURIComponent(n.challengeId)}`}>View challenge</Link></p>}{n.readAt ? <p>Read</p> : <><p>Unread</p><button disabled={reading !== null} onClick={() => void read(n.id)}>{reading === n.id ? 'Marking as read…' : 'Mark as read'}</button></>}</li>)}</ul> : <p>No notifications.</p>}<Pagination result={result} change={setPage}/></>}</div>
 }

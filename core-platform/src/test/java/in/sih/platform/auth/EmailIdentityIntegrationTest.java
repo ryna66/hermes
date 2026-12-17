@@ -96,6 +96,30 @@ class EmailIdentityIntegrationTest {
         assertThat(request(get("/api/users/me/challenges"), null, newToken, 200).path("content").get(0).path("id").asText()).isEqualTo(report);
     }
 
+    @Test void administratorCanRegisterPartnersDirectly() throws Exception {
+        String endpoint = "/api/admin/partners";
+        String admin = auth.token(user(Role.ADMIN, "9000080040")).accessToken();
+        String email = "manual-partner@example.invalid";
+        var details = Map.of("name", "New College", "address", "Ranchi", "description", "Teaching",
+                "latitude", 23.3, "longitude", 85.3);
+        var input = Map.of("role", "UNIVERSITY", "name", "Dean", "email", email, "newOrganization", details);
+        request(post(endpoint), input, auth.token(user(Role.CITIZEN, "9000080041")).accessToken(), 403);
+        request(post(endpoint), Map.of("role", "ADMIN", "name", "Dean", "email", email, "newOrganization", details), admin, 400);
+        var created = request(post(endpoint), input, admin, 201);
+        assertThat(created.path("activationDelivery").asText()).isEqualTo("SENT");
+        request(post(endpoint), input, admin, 409);
+        request(post(endpoint), Map.of("role", "UNIVERSITY", "name", "Other", "email", "other@example.invalid",
+                "newOrganization", details), admin, 409);
+        var university = organizations.findByTypeAndName(OrganizationType.UNIVERSITY, "New College").getFirst();
+        request(post("/api/auth/email/activation/complete"), Map.of("token", outgoing.link(email), "password", PASSWORD), null, 204);
+        String challenge = login(email, PASSWORD, 200).path("challengeId").asText();
+        var account = request(get("/api/users/me"), null, verify(challenge, outgoing.code(email), 200), 200);
+        assertThat(account.path("organizationId").asText()).isEqualTo(university.getId().toString());
+        var industry = organization(OrganizationType.INDUSTRY);
+        request(post(endpoint), Map.of("role", "INDUSTRY", "name", "Director", "email", "manual-industry@example.invalid",
+                "organizationId", industry.getId()), admin, 201);
+    }
+
     @Test void partnerDecisionIsScopedRetryableAndKeepsApprovalAfterDeliveryFails() throws Exception {
         String email = "partner-email@example.invalid";
         User admin = user(Role.ADMIN, "9000030040");

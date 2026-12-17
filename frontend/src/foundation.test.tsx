@@ -4,7 +4,7 @@ import { AppRoutes } from './App'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
-import { api, request } from './api'
+import { api, API_URL, request } from './api'
 import { clearSession, loadSession, saveSession, scheduleExpiry } from './session'
 import { AuthProvider } from './auth'
 import { AuthContext, useAuth } from './auth-context'
@@ -37,7 +37,7 @@ describe('API', () => {
     vi.stubGlobal('fetch', fetcher)
     await expect(api.requestOtp('bad')).rejects.toMatchObject({status:400,code:'BAD_REQUEST',message:'Invalid input',fieldErrors:[{field:'phone',message:'Invalid phone'}]})
     const [url, init] = fetcher.mock.calls[0]
-    expect(url).toBe('http://localhost:8080/api/auth/otp/request')
+    expect(url).toBe(`${API_URL}/api/auth/otp/request`)
     expect(init.headers.get('Authorization')).toBe('Bearer test-token')
     expect(JSON.parse(init.body)).toEqual({phone:'bad'})
   })
@@ -150,6 +150,16 @@ describe('shared masthead',()=>{
     expect(get).not.toHaveBeenCalled()
     expect(screen.getByRole('link',{name:'Skip to main content'}).getAttribute('href')).toBe('#main-content')
     expect(screen.getByRole('main').id).toBe('main-content')
+  })
+  it('recounts after a notification changes during a pending poll',async()=>{
+    let finish!: (value: ReturnType<typeof notificationPage>) => void
+    const get=vi.spyOn(api,'notifications').mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve}))
+      .mockResolvedValue({...notificationPage(),content:[],totalElements:0})
+    layout('CITIZEN')
+    window.dispatchEvent(new Event('notifications-changed'))
+    await act(async()=>finish(notificationPage()))
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('link',{name:'Notifications (0 unread)'})).toBeTruthy()
   })
   it('retains polling, all-page unread counts and error recovery at the same destination',async()=>{
     vi.useFakeTimers()

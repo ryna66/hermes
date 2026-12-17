@@ -1,5 +1,6 @@
 package in.sih.platform.user;
 
+import static in.sih.platform.project.CollaborationService.paging;
 import in.sih.platform.config.ListOrder;
 
 import in.sih.platform.config.OperationalMetrics;
@@ -43,11 +44,7 @@ public class PlannedApiService {
         this.clock=clock;this.clarifications=clarifications;
         this.followUps=followUps;
     }
-    private Pageable paging(int page,int size,Sort sort) {
-        WorkflowService.require(page>=0 && size>=1 && size<=100,"Page must be nonnegative and size between 1 and 100");
-        return PageRequest.of(page,size,sort);
-    }
-    public record OwnChallenge(UUID id,String title,ChallengeStatus status,Category category,int affectedPeople,Instant fixedConfirmedAt,String rejectionReason,NextAction nextAction,boolean clarificationPending,boolean followUpPending) { }
+    public record OwnChallenge(UUID id,String title,ChallengeStatus status,Category category,int affectedPeople,Instant fixedConfirmedAt,String rejectionReason,NextAction nextAction,boolean clarificationPending,boolean followUpPending,boolean merged) { }
     @Transactional(readOnly=true)
     public Page<OwnChallenge> own(UUID actor,int page,int size) {
         return own(actor,page,size,ListOrder.NEWEST);
@@ -65,7 +62,7 @@ public class PlannedApiService {
                 var history=events.findByChallengeIdOrderByCreatedAtAsc(c.getId());
                 if(!history.isEmpty()) reason=history.getLast().getReason();
             }
-            return new OwnChallenge(c.getId(),c.getTitle(),c.getStatus(),c.getCategory(),c.getAffectedPeople(),c.getFixedConfirmedAt(),reason,pending.contains(c.getId()) ? new NextAction(Role.CITIZEN,"Reply to the private clarification request in My challenges.",null) : NextAction.of(c,now),pending.contains(c.getId()),followUpPending.contains(c.getId()));
+            return new OwnChallenge(c.getId(),c.getTitle(),c.getStatus(),c.getCategory(),c.getAffectedPeople(),c.getFixedConfirmedAt(),reason,pending.contains(c.getId()) ? new NextAction(Role.CITIZEN,"Reply to the private clarification request in My challenges.",null) : NextAction.of(c,now),pending.contains(c.getId()),followUpPending.contains(c.getId()),c.getDuplicateOf()!=null);
         });
     }
     public record Transcript(String text,String status,String message) { }

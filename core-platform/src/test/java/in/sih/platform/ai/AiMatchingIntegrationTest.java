@@ -106,6 +106,33 @@ class AiMatchingIntegrationTest {
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
             .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.duplicateOfId").value(original.getId().toString()));
     }
+    @Test void earlyCategoryConfirmationSurvivesValidation() throws Exception {
+        var c=submit();
+        var admin=user(Role.ADMIN);
+        var path="/api/admin/challenges/"+c.getId()+"/classification";
+        http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(path)
+                .header("Authorization",token(Role.ADMIN)).contentType("application/json").content("{\"category\":\"HEALTH\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.challenge.categoryConfirmed").value(true));
+        workflow.genericTransition(c.getId(),admin,new WorkflowService.Command(ChallengeStatus.VALIDATED,null,null,null,null));
+        assertTrue(c.isCategoryConfirmed());
+        http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(path)
+                .header("Authorization",token(Role.ADMIN)).contentType("application/json").content("{\"category\":\"EDUCATION\"}"))
+            .andExpect(status().isBadRequest());
+        assertThrows(ResponseStatusException.class, () -> workflow.genericTransition(c.getId(),admin,
+            new WorkflowService.Command(ChallengeStatus.CATEGORIZED,null,Category.EDUCATION,null,null)));
+        assertEquals(Category.HEALTH,c.getCategory());
+    }
+    @Test void adminCannotChangeAConfirmedCategory() throws Exception {
+        var c=submit();
+        var admin=user(Role.ADMIN);
+        workflow.genericTransition(c.getId(),admin,new WorkflowService.Command(ChallengeStatus.VALIDATED,null,null,null,null));
+        workflow.genericTransition(c.getId(),admin,new WorkflowService.Command(ChallengeStatus.CATEGORIZED,null,Category.WATER_SANITATION,null,null));
+        http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/admin/challenges/"+c.getId()+"/classification")
+                .header("Authorization",token(Role.ADMIN)).contentType("application/json").content("{\"category\":\"HEALTH\"}"))
+            .andExpect(status().isBadRequest());
+        assertEquals(Category.WATER_SANITATION,c.getCategory());
+    }
     @BeforeEach void reset() { mode="ok"; }
     @AfterAll static void stop() { server.stop(0); }
     User user(Role role) { return users.findByPhone("900000000"+role.ordinal()).orElseThrow(); }
@@ -177,6 +204,84 @@ class AiMatchingIntegrationTest {
         assertThrows(ResponseStatusException.class,()->duplicates.merge(original.getId(),original.getId(),user(Role.ADMIN)));
         assertThrows(ResponseStatusException.class,()->duplicates.merge(original.getId(),duplicate.getId(),user(Role.CITIZEN)));
     }
+    @Test void mergedReportsAreReadOnlyAndOnlyLinkToReadableOriginals() {
+        Challenge original=submit(), duplicate=submit();
+        var admin=user(Role.ADMIN);
+        duplicates.merge(duplicate.getId(),original.getId(),admin);
+        var detail=service.detail(duplicate.getId(),admin.getId());
+        assertEquals(original.getId(),detail.duplicateOfId());
+        assertTrue(detail.allowedTransitions().isEmpty());
+        var citizen = user(Role.CITIZEN);
+        assertEquals(original.getId(),service.detail(duplicate.getId(),citizen.getId()).duplicateOfId());
+        var other = new User();
+        other.setName("Other citizen"); other.setPhone("9888800033"); other.setRole(Role.CITIZEN); other.setActive(true);
+        original.setSubmittedBy(users.save(other));
+        var privateDetail = service.detail(duplicate.getId(),citizen.getId());
+        assertNull(privateDetail.duplicateOfId());
+        assertTrue(privateDetail.nextAction().instruction().contains("Check back here"));
+        original.setStatus(ChallengeStatus.VALIDATED);
+        assertEquals(original.getId(),service.detail(duplicate.getId(),citizen.getId()).duplicateOfId());
+        for (var target : java.util.List.of(ChallengeStatus.VALIDATED, ChallengeStatus.REJECTED)) {
+            var command=new WorkflowService.Command(target,"Review decision",null,null,null);
+            assertThrows(ResponseStatusException.class, () -> workflow.genericTransition(duplicate.getId(),admin,command));
+        }
+        assertEquals(ChallengeStatus.SUBMITTED,duplicate.getStatus());
+    }
+    @Test void localMatchingWorksWithoutAiAndIgnoresUnrelatedMockHashes() throws Exception {
+        mode = "error";
+        var original = submit();
+        original.setTitle("Broken HAND pump");
+        original.setDescription("No water near market");
+        var unrelated = submit();
+        var input = new ChallengeInput("Broken hand-pump!", "No water near the market.", 20.001, 77.0, "Test", null, 3);
+        var c = challenges.findById(service.submit(user(Role.CITIZEN).getId(), input, null, null).id()).orElseThrow();
+        assertTrue(c.getDuplicateCandidate());
+        assertNull(c.getEmbeddingText());
+        var path = "/api/admin/challenges/" + c.getId();
+        http.perform(get(path + "/duplicates").header("Authorization", token(Role.ADMIN)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].method").value("WORD_OVERLAP"))
+                .andExpect(jsonPath("$[0].description").value(original.getDescription()))
+                .andExpect(jsonPath("$[0].affectedPeople").value(2));
+        for (var report : List.of(original, unrelated, c)) {
+            report.setEmbeddingModel("mock-hash-v1-3");
+            report.setEmbeddingText("[0,1,0]");
+        }
+        original.setEmbeddingText("[1,0,0]");
+        assertEquals(List.of(original.getId()), duplicates.candidates(c).stream().map(DuplicateService.Candidate::id).toList());
+        original.setStatus(ChallengeStatus.REJECTED);
+        assertTrue(duplicates.candidates(c).isEmpty());
+        assertThrows(ResponseStatusException.class, () -> duplicates.merge(c.getId(), original.getId(), user(Role.ADMIN)));
+    }
+
+    @Test void nearestOfSimilarReportsRanksFirstAndAdminCanClearFlagWithoutMerging() throws Exception {
+        var distant = submit();
+        distant.setLatitude(20.08);
+        var near = submit();
+        near.setEmbeddingText("[0.96,0.28]");
+        var c = submit();
+        var matches = duplicates.candidates(c);
+        assertEquals(List.of(near.getId(), distant.getId()), matches.stream().map(DuplicateService.Candidate::id).toList());
+        assertEquals(DuplicateService.Method.EMBEDDING, matches.getFirst().method());
+        String path = "/api/admin/challenges/" + c.getId() + "/duplicate-flag";
+        http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path)
+                .header("Authorization", token(Role.CITIZEN))).andExpect(status().isForbidden());
+        assertTrue(c.getDuplicateCandidate());
+        String queue = "/api/admin/challenges?duplicatesOnly=true";
+        http.perform(get(queue).header("Authorization", token(Role.ADMIN)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2));
+        http.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(path)
+                .header("Authorization", token(Role.ADMIN))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.duplicateCandidate").value(false));
+        assertFalse(c.getDuplicateCandidate());
+        http.perform(get(queue).header("Authorization", token(Role.ADMIN)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].challenge.id").value(near.getId().toString()));
+        assertNull(c.getDuplicateOf());
+        assertEquals(2, near.getAffectedPeople());
+        assertEquals(2, duplicates.candidates(c).size());
+    }
+
     @Test void duplicateRequiresCompatibleVectorsAndNearbyLocation() {
         Challenge original=submit(), c=submit(); original.setEmbeddingModel("different"); assertTrue(duplicates.candidates(c).isEmpty());
         original.setEmbeddingModel("test-v1"); original.setEmbeddingText("[1,0,0]"); assertTrue(duplicates.candidates(c).isEmpty());

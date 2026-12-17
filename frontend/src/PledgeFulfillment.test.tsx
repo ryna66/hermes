@@ -4,6 +4,30 @@ import {PledgeFulfillment} from './PledgeFulfillment'
 import {api} from './api'
 const summary={id:'p',projectId:'project',supportType:'FUNDING',description:'Synthetic funds',unit:'INR',promised:'40000',delivered:'15000',received:'12000'}
 afterEach(()=>{cleanup();vi.restoreAllMocks()})
+it('retains history without offering another delivery when fully delivered',()=>{
+  render(<PledgeFulfillment summary={{...summary,delivered:'40000',remaining:'0.00'}} role="INDUSTRY" changed={()=>{}}/>)
+  expect(screen.queryByLabelText('Delivered increment')).toBeNull()
+  expect(screen.getByText('View installment history')).toBeTruthy()
+})
+it('explains invalid installments and distinguishes empty history from loading',async()=>{
+  vi.spyOn(api,'pledgeEntries').mockResolvedValue({content:[],number:0,size:20,totalPages:0,totalElements:0,last:true})
+  render(<PledgeFulfillment summary={{...summary,delivered:'0',received:'0'}} role="INDUSTRY" changed={()=>{}}/>)
+  const input=screen.getByLabelText('Delivered increment')
+  fireEvent.change(input,{target:{value:'2.555'}})
+  expect(screen.getByRole('alert').textContent).toContain('two decimal places')
+  fireEvent.change(input,{target:{value:'2.55'}})
+  expect(screen.queryByRole('alert')).toBeNull()
+  fireEvent.click(screen.getByText('View installment history'))
+  await screen.findByText('No installments recorded yet.')
+})
+it('checks the exact remaining amount before review',()=>{
+  render(<PledgeFulfillment summary={{...summary,promised:'99999999999999999.99',delivered:'0.01',remaining:'99999999999999999.98'}} role="INDUSTRY" changed={()=>{}}/>)
+  const input=screen.getByLabelText('Delivered increment')
+  fireEvent.change(input,{target:{value:'99999999999999999.99'}})
+  expect(screen.getByText('Review entry')).toHaveProperty('disabled',true)
+  fireEvent.change(input,{target:{value:'99999999999999999.98'}})
+  expect(screen.getByText('Review entry')).toHaveProperty('disabled',false)
+})
 it('keeps a confirmed write blocked after totals fail and reloads without another write',async()=>{
   const save=vi.spyOn(api,'pledgeDelivery').mockResolvedValue({id:'e',deliveryId:null,actorId:'a',createdAt:'2026-12-10',value:'0.01',received:'0'})
   const changed=vi.fn().mockRejectedValueOnce(new Error('Totals unavailable')).mockResolvedValue(undefined)

@@ -1,5 +1,6 @@
 package in.sih.platform.challenge;
 
+import static in.sih.platform.project.CollaborationService.paging;
 import in.sih.platform.config.ListOrder;
 
 import in.sih.platform.notification.NotificationService;
@@ -28,14 +29,17 @@ public class ChallengeFollowUpService {
     public record History(boolean canReport,Page<Entry> history) { }
     public record Pending(UUID id,UUID challengeId,String title,String district,Instant reportedAt) { }
     public record Submission(Entry entry,boolean created) { }
-    private static boolean eligible(Challenge c) {
+    static boolean eligible(Challenge c) {
         return c.getDuplicateOf()==null && (c.getStatus()==ChallengeStatus.DEPLOYED || c.getStatus()==ChallengeStatus.IMPACT_EVALUATED);
     }
     private static boolean owner(Challenge c,User actor) {
         return actor.getRole()==Role.CITIZEN && c.getSubmittedBy().getId().equals(actor.getId());
     }
+    static boolean canRead(Challenge c, User actor) {
+        return actor != null && (actor.getRole()==Role.ADMIN || actor.getRole()==Role.GOVERNMENT || owner(c,actor));
+    }
     private static void readable(Challenge c,User actor) {
-        if(actor.getRole()!=Role.ADMIN && actor.getRole()!=Role.GOVERNMENT && !owner(c,actor))
+        if(!canRead(c,actor))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Only the original citizen, admins and government may read follow-up");
     }
     private static void conflict(boolean allowed,String message) {
@@ -45,10 +49,6 @@ public class ChallengeFollowUpService {
         String result=value==null ? "" : value.strip();
         require(!result.isEmpty() && result.length()<=5000,"Enter 1 to 5000 characters");return result;
     }
-    private static Pageable paging(int page,int size,ListOrder sort) {
-        require(page>=0 && size>=1 && size<=100,"Page must be nonnegative and size between 1 and 100");
-        return PageRequest.of(page,size,sort.byDate());
-    }
     private static Entry view(ChallengeFollowUp f,User actor) {
         return new Entry(f.getId(),f.explanation,f.getCreatedAt(),f.reviewNote,f.reviewedAt,
                 actor.getRole()==Role.GOVERNMENT && eligible(f.challenge) && f.reviewedAt==null);
@@ -56,7 +56,7 @@ public class ChallengeFollowUpService {
     @Transactional(readOnly=true)
     public History history(UUID id,UUID actorId,int page,int size) {
         User actor=intake.actor(actorId);Challenge c=workflow.requireChallenge(id);readable(c,actor);
-        Pageable request=paging(page,size,ListOrder.OLDEST);
+        Pageable request=paging(page,size,ListOrder.OLDEST.byDate());
         return new History(owner(c,actor) && eligible(c) && !followUps.existsByChallengeIdAndReviewedAtIsNull(id),
                 followUps.findByChallengeId(id,request).map(f->view(f,actor)));
     }
@@ -67,7 +67,7 @@ public class ChallengeFollowUpService {
     @Transactional(readOnly=true)
     public Page<Pending> pending(UUID actorId,int page,int size,ListOrder sort) {
         requireRole(intake.actor(actorId),Role.GOVERNMENT);
-        return followUps.pending(paging(page,size,sort)).map(f->
+        return followUps.pending(paging(page,size,sort.byDate())).map(f->
                 new Pending(f.getId(),f.getChallengeId(),f.getTitle(),f.getDistrict(),f.getCreatedAt()));
     }
     public Submission report(UUID id,UUID actorId,String explanation,UUID key) {

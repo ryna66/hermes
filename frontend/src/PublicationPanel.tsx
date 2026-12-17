@@ -44,7 +44,7 @@ export default function PublicationPanel({id, moderator = false, changed}: {
   return <section aria-label="Publication requests">
     {!open && <button type="button" onClick={() => void load()}>{moderator ? 'Review publication' : 'Request a correction or withdrawal'}</button>}
     {message && <p role="status">{message}</p>}<ErrorDisplay error={error}/>
-    {open && !history && !busy && <button type="button" onClick={() => void load()}>Load publication history</button>}
+    {open && !busy && (!history || !!error) && <button type="button" onClick={() => void load()}>Load publication history</button>}
     {history && <fieldset disabled={busy}><legend>Private publication history</legend>
       {history.entries.content.length ? <ul>{history.entries.content.map(entry => <li key={entry.id}>
         <time dateTime={entry.createdAt}>{new Date(entry.createdAt).toLocaleString()}</time>
@@ -54,10 +54,11 @@ export default function PublicationPanel({id, moderator = false, changed}: {
       </li>)}</ul> : <p>No publication requests or decisions.</p>}
       {history.entries.number > 0 && <button type="button" onClick={() => void load(history.entries.number - 1)}>Previous publication entries</button>}
       {!history.entries.last && <button type="button" onClick={() => void load(history.entries.number + 1)}>Next publication entries</button>}
-      {(moderator || history.canRequest) && <form key={pending?.id ?? 'new'} onSubmit={event => void submit(event)}>
+      {moderator && !history.availableDecisions.length && <p>No public content to hide on this report.</p>}
+      {(moderator ? history.availableDecisions.length > 0 : history.canRequest) && <form key={pending?.id ?? 'new'} onSubmit={event => void submit(event)}>
         <label>{moderator ? 'Publication decision' : 'Request type'} <select name="action" defaultValue={moderator ? '' : 'CORRECTION'} required>
-          {moderator ? <><option value="">Choose a decision</option>{Object.entries(decisions).filter(([decision]) => pending || decision !== 'NO_CHANGE')
-            .map(([decision, label]) => <option key={decision} value={decision}>{label}</option>)}</> : <><option value="CORRECTION">Correction</option><option value="WITHDRAWAL">Withdrawal</option></>}
+          {moderator ? <><option value="">Choose a decision</option>{history.availableDecisions.map(decision =>
+            <option key={decision} value={decision}>{decisions[decision]}</option>)}</> : <><option value="CORRECTION">Correction</option><option value="WITHDRAWAL">Withdrawal</option></>}
         </select></label>
         <label>{moderator ? 'Reason for decision' : 'Explain the correction or withdrawal'} <textarea name="explanation" required maxLength={2000}/></label>
         <button type="submit">{moderator ? 'Save publication decision' : 'Send private request'}</button>
