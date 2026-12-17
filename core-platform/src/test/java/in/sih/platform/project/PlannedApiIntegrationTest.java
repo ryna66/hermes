@@ -175,7 +175,9 @@ class PlannedApiIntegrationTest {
         assertTrue(merged.at("/nextAction/responsibleRole").isNull());
         assertTrue(merged.at("/nextAction/deadline").isNull());
         assertTrue(merged.at("/nextAction/instruction").asText().contains("original report"));
-        assertEquals(merged.get("nextAction"),find(send(get("/api/users/me/challenges?size=100"),Role.CITIZEN,null,200),id).get("nextAction"));
+        var ownMerged=find(send(get("/api/users/me/challenges?size=100"),Role.CITIZEN,null,200),id);
+        assertTrue(ownMerged.path("merged").asBoolean());
+        assertEquals(merged.get("nextAction"),ownMerged.get("nextAction"));
         assertEquals(eventCount+1,events.count()); assertEquals(notificationCount+2,notifications.count());
     }
     @Test void ownIncludesPendingRejectedAndTimelineIsSanitized() throws Exception {

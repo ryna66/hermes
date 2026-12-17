@@ -1,5 +1,6 @@
 package in.sih.platform.matching;
 
+import static in.sih.platform.project.CollaborationService.paging;
 import in.sih.platform.config.ListOrder;
 
 import in.sih.platform.challenge.*;
@@ -35,8 +36,8 @@ public class AdminMatchingController {
         static Review of(Challenge c,boolean pending) { return new Review(ChallengeService.View.forModerator(c),c.getSuggestedCategory(),c.getClassificationConfidence(),c.getModerationRequired(),c.getModerationReason(),c.getDuplicateCandidate(),c.getDuplicateOf()==null?null:c.getDuplicateOf().getId(),c.getAssignedUniversity()==null?null:c.getAssignedUniversity().getId(),c.getResponseDeadline(),c.getAssignmentResponse(),c.getReassignmentRequired(),pending,c.getSponsorPilot()==null ? null : c.getSponsorPilot().stage()); }
     }
     @GetMapping
-    public Page<Review> queue(@RequestParam(defaultValue="moderation") String queue, @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size, @RequestParam(defaultValue="OLDEST") ListOrder sort) {
-        WorkflowService.require(page>=0 && size>=1 && size<=100,"Invalid pagination");
+    public Page<Review> queue(@RequestParam(defaultValue="moderation") String queue,
+            @RequestParam(defaultValue="false") boolean duplicatesOnly, @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="20") int size, @RequestParam(defaultValue="OLDEST") ListOrder sort) {
         WorkflowService.require(Set.of("moderation","allocation","overdue","publication").contains(queue),"Unknown queue");
         Specification<Challenge> filter = queue.equals("moderation") ? ModerationQueue.pending() : (root,q,cb) -> {
             if (queue.equals("publication")) {
@@ -48,12 +49,19 @@ public class AdminMatchingController {
             return cb.and(cb.isNull(root.get("duplicateOf")), queue.equals("allocation")
                     ? cb.equal(root.get("status"),ChallengeStatus.CATEGORIZED) : cb.isTrue(root.get("reassignmentRequired")));
         };
-        var result=challenges.findAll(filter,PageRequest.of(page,size,sort.byTitleOrDate()));
+        if (duplicatesOnly) filter = filter.and((root, q, cb) -> cb.isTrue(root.get("duplicateCandidate")));
+        var result=challenges.findAll(filter,paging(page,size,sort.byTitleOrDate()));
         var pending=clarifications.pendingIds(result.getContent().stream().map(Challenge::getId).toList());
         return result.map(c->Review.of(c,pending.contains(c.getId())));
     }
     @GetMapping("/{id}/duplicates") public List<DuplicateService.Candidate> duplicates(@PathVariable UUID id) { return duplicates.candidates(workflow.requireChallenge(id)); }
     @GetMapping("/{id}/university-matches") public List<MatchingService.UniversityMatch> matches(@PathVariable UUID id) { return matching.rank(workflow.requireChallenge(id)); }
+    @DeleteMapping("/{id}/duplicate-flag") public Review keepSeparate(@PathVariable UUID id) {
+        Challenge c = workflow.requireLockedChallenge(id);
+        WorkflowService.require(c.getDuplicateOf() == null, "This report was already merged");
+        c.setDuplicateCandidate(false);
+        return review(c);
+    }
     public record Merge(@NotNull UUID originalId) { }
     @PostMapping("/{id}/merge") public Review merge(@PathVariable UUID id, @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody Merge input) {
         Challenge c=duplicates.merge(id,input.originalId(),service.actor(UUID.fromString(jwt.getSubject())));
@@ -62,8 +70,15 @@ public class AdminMatchingController {
     private Review review(Challenge c) { return Review.of(c,clarifications.pendingIds(List.of(c.getId())).contains(c.getId())); }
     public record Classification(@NotNull Category category) { }
     @PatchMapping("/{id}/classification") public Review classify(@PathVariable UUID id, @Valid @RequestBody Classification input) {
-        Challenge c=workflow.requireChallenge(id);
-        WorkflowService.require(c.getStatus()==ChallengeStatus.SUBMITTED || c.getStatus()==ChallengeStatus.VALIDATED || c.getStatus()==ChallengeStatus.CATEGORIZED,"Classification requires an unallocated challenge");
-        c.setCategory(input.category()); c.setModerationRequired(false); c.setModerationReason(null); return review(c);
+        Challenge c=workflow.requireLockedChallenge(id);
+        WorkflowService.require(c.getDuplicateOf()==null,"Continue work on the original report");
+        WorkflowService.require(c.getStatus()==ChallengeStatus.SUBMITTED || c.getStatus()==ChallengeStatus.VALIDATED,"Classification can only change before categorization");
+        WorkflowService.require(!c.isCategoryConfirmed() || c.getCategory()==input.category(),"The category is already confirmed");
+        if (!c.isCategoryConfirmed()) {
+            c.confirmCategory(input.category());
+            c.setModerationRequired(false);
+            c.setModerationReason(null);
+        }
+        return review(c);
     }
 }

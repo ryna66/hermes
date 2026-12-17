@@ -53,11 +53,26 @@ class PartnerApplicationController {
         return applications.decide(UUID.fromString(jwt.getSubject()), id, input);
     }
 
+    @PostMapping("/api/admin/partners") @PreAuthorize("hasRole('ADMIN')")
+    @ResponseStatus(HttpStatus.CREATED)
+    PartnerApplicationService.RegistrationResult register(@AuthenticationPrincipal Jwt jwt,
+            @Valid @RequestBody Registration input) {
+        return applications.register(UUID.fromString(jwt.getSubject()), input);
+    }
+
+    record Registration(@NotBlank @Size(max = 200) String name, @NotNull Role role,
+            @NotBlank @Email @Size(max = 254) @Pattern(regexp = "[^\\s,;<>\\p{Cntrl}]+") String email,
+            UUID organizationId, @Valid NewOrganization newOrganization) { }
+    record NewOrganization(@NotBlank @Size(max = 255) String name, @NotBlank @Size(max = 255) String address,
+            @NotBlank @Size(max = 2000) String description,
+            @NotNull @DecimalMin("-90") @DecimalMax("90") Double latitude,
+            @NotNull @DecimalMin("-180") @DecimalMax("180") Double longitude) { }
+
     record Application(@NotBlank @Size(max = 200) String name, @NotNull Role role,
             @NotBlank @Size(max = 200) String organizationName, @NotBlank @Size(max = 120) String jobTitle,
             @NotBlank @Email @Size(max = 254) @Pattern(regexp = "[^\\s,;<>\\p{Cntrl}]+") String email,
             @NotNull @Pattern(regexp = "[A-Za-z0-9_-]{43}") String referenceCode) { }
     record Reference(String referenceCode) { }
-    record Decision(@NotNull PartnerApplication.Status decision, UUID organizationId,
+    record Decision(@NotNull PartnerApplication.Status decision, UUID organizationId, @Valid NewOrganization newOrganization,
             @Size(max = 1000) String verificationNote, @Size(max = 1000) String applicantMessage) { }
 }

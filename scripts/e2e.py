@@ -113,15 +113,14 @@ def main():
     values = {m['statistic']: m['value'] for m in measured['measurements']}
     check(values['COUNT'] >= 2 and values['TOTAL_TIME'] > 0, 'AI count and latency available')
     candidates = request('GET', f'/api/admin/challenges/{did}/duplicates', 'ADMIN')
-    if args.ai == 'up':
-        check(reviews[did]['duplicateCandidate'], 'Nearby duplicate flag')
-        check(any(c['id'] == cid for c in candidates), 'Original in duplicate candidates')
-    else:
-        check(not candidates, 'No embedding-based candidates during outage')
+    check(reviews[did]['duplicateCandidate'], 'Nearby duplicate flag')
+    check(any(c['id'] == cid for c in candidates), 'Original in duplicate candidates')
+    if args.ai != 'up':
+        check(all(c['method'] == 'WORD_OVERLAP' for c in candidates), 'Local matching during outage')
     merged = request('POST', f'/api/admin/challenges/{did}/merge', 'ADMIN', {'originalId': cid})
     check(merged['duplicateOfId'] == cid, 'Duplicate linked')
     request('POST', f'/api/admin/challenges/{did}/merge', 'ADMIN', {'originalId': cid})
-    check(request('GET', base)['affectedPeople'] == 15, 'Idempotent merge count')
+    check(request('GET', base, 'ADMIN')['affectedPeople'] == 15, 'Idempotent merge count')
     print(f'PASS: submissions, {args.ai} classification path, duplicate merge (15 affected)', flush=True)
     request('PATCH', admin + '/classification', 'ADMIN', {'category': 'WATER_SANITATION'})
 

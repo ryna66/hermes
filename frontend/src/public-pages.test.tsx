@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { api, ApiError } from './api'
+import { AuthProvider } from './auth'
 import { AuthContext } from './auth-context'
 import type { Detail, Page, Role, Status } from './types'
 import { Explorer, Landing } from './public-pages'
@@ -16,19 +17,56 @@ function show(d=detail,role:Role | null='ADMIN') {
   render(<AuthContext.Provider value={{user:role ? {id:'u1',name:'User',role} : null,loading:false,login:async()=>{},logout:()=>{}}}><MemoryRouter initialEntries={['/challenges/c1']}><Routes><Route path='/challenges/:id' element={<ChallengeDetail/>}/></Routes></MemoryRouter></AuthContext.Provider>)
 }
 describe('public pages', () => {
+  it('directs the admin to the original from a merged report',async()=>{
+    show({...detail,duplicateOfId:'retained'})
+    expect((await screen.findByRole('link',{name:'Open original report'})).getAttribute('href')).toBe('/challenges/retained')
+    expect(screen.queryByRole('button',{name:'View duplicate candidates'})).toBeNull()
+  })
+  it.each(['ADMIN','GOVERNMENT'] as const)('hides premature issue follow-up from %s', async role => {
+    show({...detail,status:'VALIDATED',followUpAvailable:false},role)
+    await screen.findByRole('heading',{name:detail.title})
+    expect(screen.queryByRole('button',{name:'Open issue follow-up'})).toBeNull()
+  })
+  it('shows the original link for a citizen with access', async () => {
+    vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{...detail,rejectionReason:null,clarificationPending:false,followUpPending:false}]))
+    show({...detail,duplicateOfId:'retained'},'CITIZEN')
+    expect((await screen.findByRole('link',{name:'Open original report'})).getAttribute('href')).toBe('/challenges/retained')
+  })
+  it('keeps guidance about a private original when the citizen list loads', async () => {
+    vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{...detail,merged:true,rejectionReason:null,clarificationPending:false,followUpPending:false}]))
+    show({...detail,nextAction:{responsibleRole:null,instruction:'Check back here for a link if it becomes public.',deadline:null}},'CITIZEN')
+    await screen.findByRole('button',{name:'Open private clarification'})
+    expect(screen.getByText('Merged')).toBeTruthy()
+    expect(screen.getByText(/Check back here/)).toBeTruthy()
+    expect(screen.queryByRole('link',{name:'Open original report'})).toBeNull()
+  })
+  it('shows only applicable publication decisions on detail', async () => {
+    vi.spyOn(api,'publicationHistory').mockResolvedValue({canRequest:false,entries:page([]),availableDecisions:['HIDE_REPORT']})
+    show({...detail,publicReport:true,status:'VALIDATED',publication:{eligible:true,reportHidden:false,audioOptIn:false,audioHidden:false,transcriptHidden:false}})
+    fireEvent.click(await screen.findByRole('button',{name:'Review publication'}))
+    await screen.findByRole('option',{name:'Hide report from the public'})
+    expect(screen.queryByRole('option',{name:/Hide public/})).toBeNull()
+  })
+  it('links a pending assignment to the university inbox',async()=>{
+    show({...detail,status:'ASSIGNED',assignmentResponse:'PENDING'},'UNIVERSITY')
+    expect((await screen.findByRole('link',{name:'Review assignment in university inbox'})).getAttribute('href')).toBe('/university/inbox')
+    expect(screen.queryByRole('button',{name:'Create project'})).toBeNull()
+  })
   it('lets the admin compare identically titled reports and open the retained original after merging', async () => {
     const originalId = '00000000-0000-4000-8000-000000000001'
     const get = vi.spyOn(api,'challenge').mockImplementation(async id => ({...detail,id}))
-    vi.spyOn(api,'duplicates').mockResolvedValue([{id:originalId,title:detail.title,similarity:1,distanceKm:0.11}])
+    vi.spyOn(api,'duplicates').mockResolvedValue([{...detail,id:originalId,similarity:1,distanceKm:0.11,method:"EMBEDDING"}])
     const merge = vi.spyOn(api,'merge').mockResolvedValue({} as Awaited<ReturnType<typeof api.merge>>)
     render(<AuthContext.Provider value={{user:{id:'admin',name:'Admin',role:'ADMIN'},loading:false,login:async()=>{},logout:()=>{}}}><MemoryRouter initialEntries={['/challenges/c1']}><Routes><Route path="/challenges/:id" element={<ChallengeDetail/>}/></Routes></MemoryRouter></AuthContext.Provider>)
     fireEvent.click(await screen.findByRole('button',{name:'View duplicate candidates'}))
     expect(await screen.findByText(originalId)).toBeTruthy()
+    expect(screen.getByText('110 m apart')).toBeTruthy()
+    fireEvent.click(screen.getByText('Find an original by report ID'))
     fireEvent.change(screen.getByLabelText('Original report to keep'), {target:{value:'C1'}})
     expect(screen.getByText('Choose a different report as the original.')).toBeTruthy()
-    expect(screen.getByRole('button',{name:'Merge into c1'})).toHaveProperty('disabled', true)
-    fireEvent.click(screen.getByRole('button',{name:`Use ${detail.title} as original`}))
-    fireEvent.click(screen.getByRole('button',{name:`Merge into ${detail.title}`}))
+    expect(screen.getByRole('button',{name:'Preview original'})).toHaveProperty('disabled', true)
+    fireEvent.click(screen.getByRole('button',{name:`Compare with ${detail.title}`}))
+    fireEvent.click(screen.getByRole('button',{name:`Merge reports into ${detail.title}`}))
     expect(merge).toHaveBeenCalledWith('c1', originalId)
     await waitFor(() => expect(get).toHaveBeenCalledWith(originalId))
   })
@@ -45,10 +83,22 @@ describe('public pages', () => {
     fireEvent.click(screen.getByRole('button',{name:'Hide private photo'}))
     expect(revoke).toHaveBeenCalledWith('blob:private-photo')
   })
+  it('updates the pending notice after a citizen reports a recurrence on detail',async()=>{
+    const own={...detail,status:'DEPLOYED' as const,rejectionReason:null,clarificationPending:false,followUpPending:false}
+    vi.spyOn(api,'ownChallenges').mockResolvedValueOnce(page([own])).mockResolvedValue(page([{...own,followUpPending:true}]))
+    const entry={id:'f1',explanation:'Water stopped',reportedAt:detail.createdAt,reviewNote:null,reviewedAt:null,canReview:false}
+    vi.spyOn(api,'reportIssue').mockResolvedValue(entry)
+    vi.spyOn(api,'followUps').mockResolvedValueOnce({canReport:true,history:page([])}).mockResolvedValue({canReport:false,history:page([entry])})
+    show({...detail,status:'DEPLOYED',followUpAvailable:true},'CITIZEN')
+    fireEvent.click(await screen.findByRole('button',{name:'Open issue follow-up'}))
+    fireEvent.change(await screen.findByLabelText('What persists or recurred?'),{target:{value:entry.explanation}})
+    fireEvent.click(screen.getByRole('button',{name:'Send issue report'}))
+    await screen.findByText('Issue report awaiting government review.')
+  })
   it('lets a verified owner report a recurrence alongside historical confirmation',async()=>{
     vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{id:'c1',title:'Own',status:'DEPLOYED',category:null,affectedPeople:1,fixedConfirmedAt:null,rejectionReason:null,clarificationPending:false,followUpPending:false,nextAction:detail.nextAction}]))
     const get=vi.spyOn(api,'followUps').mockResolvedValue({canReport:true,history:page([])})
-    show({...detail,status:'DEPLOYED',fixedConfirmedAt:'2026-11-24T12:00:00Z'},'CITIZEN')
+    show({...detail,status:'DEPLOYED',followUpAvailable:true,fixedConfirmedAt:'2026-11-24T12:00:00Z'},'CITIZEN')
     fireEvent.click(await screen.findByRole('button',{name:'Open issue follow-up'}));await screen.findByLabelText('What persists or recurred?')
     expect(get).toHaveBeenCalledWith('c1',0);expect(screen.getByText(/confirmation records an earlier observation/)).toBeTruthy()
     expect(screen.queryByRole('button',{name:'Confirm fixed'})).toBeNull()
@@ -108,10 +158,28 @@ describe('public pages', () => {
     expect(screen.getByText('Duration: 0:12')).toBeTruthy()
   })
   it('requests recent challenges on landing', async () => {
-    const spy=vi.spyOn(api,'challenges').mockResolvedValue(page([detail])); render(<MemoryRouter><Landing/></MemoryRouter>)
+    const spy=vi.spyOn(api,'challenges').mockResolvedValue(page([detail])); render(<MemoryRouter><AuthProvider><Landing/></AuthProvider></MemoryRouter>)
     expect(await screen.findByRole('link',{name:'Unsafe water'})).toBeTruthy(); expect(spy).toHaveBeenCalledWith({page:0,size:5})
     expect(screen.getByRole('link',{name:'Report a problem'}).getAttribute('href')).toBe('/submit')
     expect(screen.getByRole('link',{name:'Browse reports'}).getAttribute('href')).toBe('/explore')
+  })
+  it.each([
+    ['CITIZEN','/submit'],['ADMIN','/admin/validation'],['UNIVERSITY','/university/inbox'],
+    ['INDUSTRY','/industry'],['GOVERNMENT','/government'],
+  ] as const)('links the %s home page to a permitted destination', async (role,path) => {
+    vi.spyOn(api,'challenges').mockResolvedValue(page([]))
+    render(<MemoryRouter><AuthContext.Provider value={{user:{role,id:'a',name:'Account'},loading:false,login:async()=>{},logout:()=>{}}}><Landing/></AuthContext.Provider></MemoryRouter>)
+    await screen.findByText(/No reports found/)
+    expect(screen.getByRole('link',{name:role==='CITIZEN' ? 'Report a problem' : /^Open /}).getAttribute('href')).toBe(path)
+    if (role!=='CITIZEN') expect(screen.queryByRole('link',{name:'Report a problem'})).toBeNull()
+  })
+  it.each(['SUBMITTED','REJECTED'])('explains a private %s bookmark and keeps other filters',async status=>{
+    const get=vi.spyOn(api,'challenges').mockResolvedValue(page([]))
+    render(<MemoryRouter initialEntries={[`/explore?status=${status}&district=Gumla`]}><Explorer/></MemoryRouter>)
+    await screen.findByText(/reports are private/)
+    expect(screen.queryByRole('option',{name:/Submitted|Rejected/})).toBeNull()
+    expect(screen.getByLabelText('Status')).toHaveProperty('value','')
+    expect(get).toHaveBeenCalledWith(expect.objectContaining({district:'Gumla',status:undefined}))
   })
   it('normalizes filters and builds the actual API query',async()=>{
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(JSON.stringify(page([])))))
@@ -120,6 +188,7 @@ describe('public pages', () => {
     await api.challenges(filters)
     const url = new URL(vi.mocked(fetch).mock.calls[0][0] as string)
     expect(Object.fromEntries(url.searchParams)).toEqual({district:'East Singhbhum',category:'HEALTH',status:'VALIDATED',page:'2',size:'20'})
+    expect(explorerFilters(new URLSearchParams('district=Gumla&page=107374183'))).toMatchObject({district:'Gumla',page:0})
     expect(explorerFilters(new URLSearchParams('category=invalid&status=invalid&page=-1'))).toEqual({district:undefined,category:undefined,status:undefined,page:0,size:20})
     vi.unstubAllGlobals()
   })
@@ -129,6 +198,28 @@ describe('public pages', () => {
     fireEvent.change(screen.getByLabelText('District'),{target:{value:' Gumla '}});fireEvent.change(screen.getByLabelText('Category'),{target:{value:'WATER_SANITATION'}}); fireEvent.click(screen.getByText('Apply filters'))
     await waitFor(()=>expect(spy).toHaveBeenLastCalledWith({district:'Gumla',category:'WATER_SANITATION',status:undefined,page:0,size:20}))
     fireEvent.click(await screen.findByText('Next')); await waitFor(()=>expect(spy).toHaveBeenLastCalledWith({district:'Gumla',category:'WATER_SANITATION',status:undefined,page:1,size:20}))
+    expect(document.activeElement).toBe(screen.getByRole('heading',{name:'Matching reports'}))
+  })
+  it('clears unapplied edits when the URL already has no filters', async () => {
+    vi.spyOn(api,'challenges').mockResolvedValue(page([detail]))
+    render(<MemoryRouter initialEntries={['/explore']}><Explorer/></MemoryRouter>)
+    await screen.findByRole('link',{name:'Unsafe water'})
+    fireEvent.change(screen.getByLabelText('District'),{target:{value:'Gumla'}})
+    fireEvent.change(screen.getByLabelText('Sort by'),{target:{value:'OLDEST'}})
+    fireEvent.click(screen.getByRole('button',{name:'Clear filters'}))
+    expect(screen.getByLabelText('District')).toHaveProperty('value','')
+    expect(screen.getByLabelText('Sort by')).toHaveProperty('value','NEWEST')
+  })
+  it.each([0,14])('recovers a stale page with %i matching reports and preserves the district', async totalElements => {
+    const get = vi.spyOn(api,'challenges')
+      .mockResolvedValueOnce({...page([],99),totalElements,totalPages:Math.ceil(totalElements / 20)})
+      .mockResolvedValueOnce(page(totalElements ? [detail] : []))
+    render(<MemoryRouter initialEntries={['/explore?district=Gumla&page=99']}><Explorer/></MemoryRouter>)
+    const firstPage = await screen.findByRole('link',{name:'Go to the first page'})
+    expect(screen.queryByText(/Page 100 of/)).toBeNull()
+    fireEvent.click(firstPage)
+    await waitFor(() => expect(get).toHaveBeenLastCalledWith(expect.objectContaining({page:0,district:'Gumla'})))
+    expect(await screen.findByText(/Page 1 of 1/)).toBeTruthy()
   })
   it('shows the district and published transcript without coordinates or a private audio player', async()=>{
     vi.spyOn(api,'challenges').mockResolvedValue(page([{...detail, status:'VALIDATED', publishedTranscript:'Reviewed words'}]))
@@ -146,7 +237,7 @@ describe('public pages', () => {
   })
   it.each([Landing, Explorer])('retries a failed public list without leaving the page',async Component=>{
     const get=vi.spyOn(api,'challenges').mockRejectedValueOnce(new Error('Connection interrupted')).mockResolvedValue(page([detail]))
-    render(<MemoryRouter initialEntries={['/explore?district=Gumla&status=VALIDATED&page=2']}><Component/></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/explore?district=Gumla&status=VALIDATED&page=2']}><AuthProvider><Component/></AuthProvider></MemoryRouter>)
     await screen.findByText('Connection interrupted')
     fireEvent.click(screen.getByRole('button',{name:'Retry loading reports'}))
     await screen.findByRole('link',{name:'Unsafe water'})
@@ -239,6 +330,43 @@ describe('challenge detail',()=>{
     if(target==='ASSIGNED')fireEvent.change(screen.getByLabelText('University ID'),{target:{value:'org1'}})
     if(target==='INDUSTRY_CONNECTED'){fireEvent.change(screen.getByLabelText('Support type'),{target:{value:'MENTORSHIP'}});fireEvent.change(screen.getByLabelText('Support description'),{target:{value:'Expert help'}})}
     fireEvent.click(screen.getByText('Submit action'));await waitFor(()=>expect(target==='ASSIGNED'?assign:pledge).toHaveBeenCalled())
+  })
+  it('shows the owner the rejection reason when opening a report from a notification',async()=>{
+    const rejected = {...detail,status:'REJECTED' as const}
+    vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{...rejected,clarificationPending:false,followUpPending:false,rejectionReason:'Outside service area'}]))
+    show(rejected,'CITIZEN')
+    expect(await screen.findByText('Rejection reason: Outside service area')).toBeTruthy()
+  })
+  it.each(['DEPLOYED','IMPACT_EVALUATED'] as const)('keeps a saved confirmation at %s when the timeline read fails',async status=>{
+    const report = {...detail,status}
+    const fixedConfirmedAt = '2026-11-05T00:00:00Z'
+    vi.spyOn(api,'ownChallenges').mockResolvedValue(page([{...report,clarificationPending:false,followUpPending:false,rejectionReason:null}]))
+    const confirm = vi.spyOn(api,'confirmFixed').mockResolvedValue({...report,fixedConfirmedAt})
+    show(report,'CITIZEN')
+    const button=await screen.findByRole('button',{name:'Confirm fixed'})
+    vi.mocked(api.challenge).mockRejectedValueOnce(new Error('Timeline unavailable'))
+      .mockResolvedValue({...report,fixedConfirmedAt,timeline:[{fromState:status,toState:status,createdAt:fixedConfirmedAt}]})
+    fireEvent.click(button)
+    await screen.findByText('Timeline unavailable')
+    expect(screen.queryByRole('button',{name:'Confirm fixed'})).toBeNull()
+    expect(screen.queryByText('Not confirmed')).toBeNull()
+    fireEvent.click(screen.getByRole('button',{name:'Reload timeline'}))
+    expect((await screen.findByRole('listitem')).textContent).toContain('Citizen confirmed fixed')
+    expect(screen.queryByText('Timeline unavailable')).toBeNull()
+    expect(confirm).toHaveBeenCalledTimes(1)
+  })
+  it('retries only the read after a government deployment is saved',async()=>{
+    show({...detail,status:'PILOT',allowedTransitions:['DEPLOYED']},'GOVERNMENT')
+    const write=vi.spyOn(api,'transition').mockResolvedValue({...detail,status:'DEPLOYED'})
+    fireEvent.click(await screen.findByRole('button',{name:'Confirm deployment'}))
+    fireEvent.change(screen.getByLabelText('Reason (required)'),{target:{value:'Trial completed'}})
+    vi.mocked(api.challenge).mockRejectedValueOnce(new Error('Read failed')).mockResolvedValue({...detail,status:'DEPLOYED'})
+    fireEvent.click(screen.getByText('Submit action'))
+    await screen.findByText('Read failed')
+    expect(screen.getByText('Submit action').closest('fieldset')).toHaveProperty('disabled',true)
+    fireEvent.click(screen.getByRole('button',{name:'Refresh status'}))
+    await screen.findByText('Deployed')
+    expect(write).toHaveBeenCalledTimes(1)
   })
   it('shows confirm fixed only after verifying citizen ownership across pages and refreshes after success',async()=>{
     vi.spyOn(api,'ownChallenges').mockResolvedValueOnce(page([],0,false)).mockResolvedValueOnce(page([{id:'c1',title:'Own',status:'DEPLOYED' as const,category:null,affectedPeople:1,fixedConfirmedAt:null,rejectionReason:null,clarificationPending:false,followUpPending:false,nextAction:{responsibleRole:null,instruction:'No further lifecycle action is required.',deadline:null}}],1));vi.spyOn(api,'confirmFixed').mockResolvedValue(detail)

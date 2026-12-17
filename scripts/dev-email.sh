@@ -20,12 +20,15 @@ mvn -f core-platform/pom.xml -DskipTests package
 
 umask 077
 run_dir=$(mktemp -d "${TMPDIR:-/tmp}/sih-dev-email.XXXXXX")
+# A later Maven package can overwrite a running Spring Boot JAR.
+cp core-platform/target/core-platform-0.0.1-SNAPSHOT.jar "$run_dir/core.jar"
 pids=()
 stop_services() {
   for pid in "${pids[@]}"; do
     kill "$pid" 2>/dev/null || true
   done
   wait
+  rm -f "$run_dir/core.jar"
 }
 trap stop_services EXIT
 trap 'exit 130' INT
@@ -40,7 +43,7 @@ SPRING_PROFILES_ACTIVE=dev SERVER_ADDRESS=127.0.0.1 SERVER_PORT="$backend_port" 
   UPLOAD_DIR="$run_dir/uploads" CORS_ALLOWED_ORIGINS="$origin" \
   EMAIL_AUTH_ENABLED=true EMAIL_FROM=pilot@example.invalid EMAIL_PUBLIC_ORIGIN="$origin" \
   SPRING_MAIL_HOST=127.0.0.1 SPRING_MAIL_PORT="$smtp_port" EMAIL_SMTP_AUTH=false EMAIL_SMTP_STARTTLS=false \
-  "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar core-platform/target/core-platform-0.0.1-SNAPSHOT.jar > "$run_dir/core.log" 2>&1 &
+  "${JAVA_HOME:+$JAVA_HOME/bin/}java" -jar "$run_dir/core.jar" > "$run_dir/core.log" 2>&1 &
 pids+=("$!")
 
 cd frontend

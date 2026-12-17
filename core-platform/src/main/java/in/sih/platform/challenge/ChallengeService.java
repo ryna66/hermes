@@ -1,6 +1,8 @@
 package in.sih.platform.challenge;
 
+import static in.sih.platform.project.CollaborationService.paging;
 import in.sih.platform.config.ListOrder;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import in.sih.platform.user.*;
 import in.sih.platform.project.*;
@@ -39,7 +41,7 @@ public class ChallengeService {
     }
     public record Publication(boolean eligible, boolean audioOptIn, boolean reportHidden, boolean audioHidden, boolean transcriptHidden) { }
     public record View(UUID id, String title, String description, Double latitude, Double longitude,
-                       String district, Category category, int affectedPeople, ChallengeStatus status,
+                       String district, Category category, boolean categoryConfirmed, int affectedPeople, ChallengeStatus status,
                        boolean hasPhoto, boolean hasAudio, boolean publicAudio, String publishedTranscript,
                        Instant fixedConfirmedAt, Instant createdAt, String aiStatus, boolean publicReport,
                        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Publication publication) {
@@ -55,7 +57,7 @@ public class ChallengeService {
             boolean readable = exact || publicReport;
             return new View(c.getId(), readable ? c.getTitle() : "Report withheld", readable ? c.getDescription() : "",
                     exact ? c.getLatitude() : null, exact ? c.getLongitude() : null,
-                    readable ? c.getDistrict() : "", c.getCategory(), readable ? c.getAffectedPeople() : 0, c.getStatus(),
+                    readable ? c.getDistrict() : "", c.getCategory(), c.isCategoryConfirmed(), readable ? c.getAffectedPeople() : 0, c.getStatus(),
                     privateMedia && c.getPhotoPath() != null, c.publicAudio() || privateMedia && c.getAudioPath() != null,
                     c.publicAudio(), privateMedia ? c.getPublishedTranscript() : c.publicTranscript(), c.getFixedConfirmedAt(),
                     c.getCreatedAt(), c.getModerationRequired() ? "MANUAL_REVIEW" : "ENRICHED", publicReport,
@@ -90,7 +92,6 @@ public class ChallengeService {
     }
     @Transactional(readOnly = true)
     public Page<View> explore(String district, Category category, boolean uncategorized, ChallengeStatus status, int page, int size, ListOrder sort) {
-        WorkflowService.require(page >= 0 && size >= 1 && size <= 100, "Page must be nonnegative and size between 1 and 100");
         Specification<Challenge> filter = (root, query, cb) -> cb.and(cb.isFalse(root.get("publicationHidden")),
                 cb.isNull(root.get("duplicateOf")), cb.not(root.get("status").in(Challenge.UNPUBLISHED_STATUSES)));
         if (district != null && !district.isBlank()) filter = filter.and((r, q, cb) -> cb.equal(cb.lower(r.get("district")), district.trim().toLowerCase(Locale.ROOT)));
@@ -98,7 +99,7 @@ public class ChallengeService {
         if (uncategorized) filter = filter.and((r,q,cb) -> cb.isNull(r.get("category")));
         if (category != null) filter = filter.and((r, q, cb) -> cb.equal(r.get("category"), category));
         if (status != null) filter = filter.and((r, q, cb) -> cb.equal(r.get("status"), status));
-        return challenges.findAll(filter, PageRequest.of(page, size, sort.byTitleOrDate()))
+        return challenges.findAll(filter, paging(page, size, sort.byTitleOrDate()))
                 .map(c -> View.forReader(c, null));
     }
     @Transactional(readOnly = true)
@@ -142,9 +143,14 @@ public class ChallengeService {
     }
 
     public record Timeline(ChallengeStatus fromState, ChallengeStatus toState, Instant createdAt) { }
-    public record Detail(@com.fasterxml.jackson.annotation.JsonUnwrapped View challenge, java.util.List<Timeline> timeline, java.util.List<ChallengeStatus> allowedTransitions, @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) UUID projectId, NextAction nextAction, boolean pilotProposal) { }
+    public record Detail(@com.fasterxml.jackson.annotation.JsonUnwrapped View challenge, List<Timeline> timeline,
+                         List<ChallengeStatus> allowedTransitions, @JsonInclude(JsonInclude.Include.NON_NULL) UUID projectId,
+                         NextAction nextAction, boolean pilotProposal, boolean followUpAvailable,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) UUID duplicateOfId,
+                         @JsonInclude(JsonInclude.Include.NON_NULL) AssignmentResponse assignmentResponse) { }
     @org.springframework.beans.factory.annotation.Autowired private ChallengeEventRepository events;
     @org.springframework.beans.factory.annotation.Autowired private ProjectRepository projects;
+    @org.springframework.beans.factory.annotation.Autowired private ChallengeFollowUpRepository followUps;
     @Transactional(readOnly = true)
     public Detail detail(UUID id, UUID actorId) {
         var challenge = workflow.requireChallenge(id);
@@ -153,14 +159,40 @@ public class ChallengeService {
                 projects.findByChallengeId(id).filter(p -> p.readableBy(user)).map(Project::getId).orElse(null);
         if (!challenge.publiclyVisible() && !challenge.ownedBy(user) && !isAdmin(user) && !challenge.assignedTo(user) && projectId == null)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Challenge not found");
+        var actions = availableActions(challenge, user, projectId);
+        var next = NextAction.of(challenge, clock.instant());
+        var original = challenge.getDuplicateOf();
+        UUID originalId = null;
+        if (original != null) {
+            if (isAdmin(user) || challenge.ownedBy(user) && (original.ownedBy(user) || original.publiclyVisible()))
+                originalId = original.getId();
+            else if (challenge.ownedBy(user))
+                next = new NextAction(null, "This report was merged. The original report is private. Check back here for a link if it becomes public.", null);
+        }
+        boolean followUpAvailable = ChallengeFollowUpService.canRead(challenge, user)
+                && (ChallengeFollowUpService.eligible(challenge) || followUps.existsByChallengeId(id));
+        if (challenge.assignedTo(user) && challenge.getStatus() == ChallengeStatus.INDUSTRY_CONNECTED
+                && !actions.contains(ChallengeStatus.PROTOTYPE)) {
+            next = new NextAction(Role.UNIVERSITY, "Complete a milestone and enter its outcome before recording the prototype.", null);
+        }
         return new Detail(View.forReader(challenge, user), events.findByChallengeIdOrderByCreatedAtAsc(id).stream()
-            .map(e -> new Timeline(e.getFromState(), e.getToState(), e.getCreatedAt())).toList(), user==null ? List.of() : TransitionPolicy.targets(challenge.getStatus(),user.getRole()).stream().filter(t -> !challenge.pilotProposal() ||
-                    switch(t) {
-                        case ASSIGNED -> !challenge.getSponsorPilot().blocksProposal();
-                        case PROPOSAL_CREATED -> !challenge.getSponsorPilot().blocksProposal() &&
-                                challenge.getAssignmentResponse()==AssignmentResponse.ACCEPTED &&
-                                user.getOrganization()!=null && challenge.getSponsorPilot().university().equals(user.getOrganization().getId());
-                        case INDUSTRY_CONNECTED, REJECTED -> false;
-                        default -> true;
-                    }).toList(), projectId, NextAction.of(challenge, clock.instant()), challenge.pilotProposal()); }
+            .map(e -> new Timeline(e.getFromState(), e.getToState(), e.getCreatedAt())).toList(),
+            actions, projectId, next, challenge.pilotProposal(), followUpAvailable, originalId,
+            challenge.assignedTo(user) ? challenge.getAssignmentResponse() : null);
+    }
+
+    private List<ChallengeStatus> availableActions(Challenge challenge, User user, UUID projectId) {
+        if (user == null || challenge.getDuplicateOf() != null) return List.of();
+        if (user.getRole() == Role.UNIVERSITY && !challenge.assignedTo(user)) return List.of();
+        var pilot = challenge.pilotProposal() ? challenge.getSponsorPilot() : null;
+        return TransitionPolicy.targets(challenge.getStatus(), user.getRole()).stream().filter(target -> switch (target) {
+            case ASSIGNED -> pilot == null || !pilot.blocksProposal();
+            case PROPOSAL_CREATED -> challenge.getAssignmentResponse() == AssignmentResponse.ACCEPTED
+                    && (pilot == null || !pilot.blocksProposal() && pilot.university().equals(user.getOrganization().getId()));
+            case CATEGORIZED -> user.getRole() != Role.UNIVERSITY || challenge.getAssignmentResponse() == AssignmentResponse.ACCEPTED;
+            case PROTOTYPE -> projectId != null && workflow.hasPrototypeEvidence(projectId);
+            case INDUSTRY_CONNECTED, REJECTED -> pilot == null;
+            default -> true;
+        }).toList();
+    }
 }

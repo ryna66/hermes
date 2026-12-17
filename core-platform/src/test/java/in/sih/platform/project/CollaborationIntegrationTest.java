@@ -42,12 +42,31 @@ class CollaborationIntegrationTest {
     User user(Role r){return users.findByPhone("900000000"+r.ordinal()).orElseThrow();}
     String token(Role r){return token(user(r));}
     String token(User u){var claims=JwtClaimsSet.builder().issuer("sih-platform").subject(u.getId().toString()).issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300)).claim("role",u.getRole().name()).build();return "Bearer "+encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),claims)).getTokenValue();}
-    UUID assigned(){
+    UUID pendingAssignment(){
         UUID id=intake.submit(user(Role.CITIZEN).getId(),new ChallengeInput("Water issue","Unsafe supply",20.,77.,"Test district",Category.HEALTH,1),null,null).id();
         workflow.transition(id,user(Role.ADMIN),new WorkflowService.Command(ChallengeStatus.VALIDATED,null,null,null,null));
         workflow.transition(id,user(Role.ADMIN),new WorkflowService.Command(ChallengeStatus.CATEGORIZED,null,null,null,null));
         workflow.assign(id,user(Role.ADMIN),user(Role.UNIVERSITY).getOrganization().getId());
+        return id;
+    }
+    UUID assigned(){
+        UUID id=pendingAssignment();
         workflow.respond(id,user(Role.UNIVERSITY),AssignmentResponse.ACCEPTED,null);return id;
+    }
+    @Test void projectActionsRequireAcceptanceAndTheAssignedOrganization() {
+        UUID id=pendingAssignment();
+        User university=user(Role.UNIVERSITY);
+        var pending=intake.detail(id,university.getId());
+        assertEquals(AssignmentResponse.PENDING,pending.assignmentResponse());
+        assertTrue(pending.allowedTransitions().isEmpty());
+        workflow.respond(id,university,AssignmentResponse.ACCEPTED,null);
+        assertTrue(intake.detail(id,university.getId()).allowedTransitions().contains(ChallengeStatus.PROPOSAL_CREATED));
+        var other=faculty.findAll().stream().map(FacultyProfile::getOrganization)
+                .filter(org -> !org.getId().equals(university.getOrganization().getId())).findFirst().orElseThrow();
+        university.setOrganization(other);
+        var foreign=intake.detail(id,university.getId());
+        assertNull(foreign.assignmentResponse());
+        assertTrue(foreign.allowedTransitions().isEmpty());
     }
     JsonNode send(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request,Role role,Object body,int status) throws Exception {
         request.header("Authorization",token(role));if(body!=null)request.contentType("application/json").content(json.writeValueAsBytes(body));
@@ -170,9 +189,12 @@ class CollaborationIntegrationTest {
         var m=send(post(path+"/milestones"),Role.UNIVERSITY,Map.of("title","Prototype","description","Build","dueDate","2030-01-01","status","PENDING"),201);
         String mp=path+"/milestones/"+m.get("id").asText();
         send(patch(mp),Role.UNIVERSITY,Map.of("title","Prototype","description","Built","dueDate","2030-01-01","status","COMPLETED"),400);
-        var done=send(patch(mp),Role.UNIVERSITY,Map.of("title","Prototype","description","Built","dueDate","2030-01-01","status","COMPLETED","outcome","Working filter tested"),200);assertFalse(done.get("completedAt").isNull());
         send(post(path+"/pledges"),Role.INDUSTRY,Map.of("supportType","PILOT_SITE","description","Factory site","submissionKey",UUID.randomUUID()),201);
-        workflow.genericTransition(projects.findById(id).orElseThrow().getChallenge().getId(),user(Role.UNIVERSITY),new WorkflowService.Command(ChallengeStatus.PROTOTYPE,null,null,null,null));
+        UUID challengeId=projects.findById(id).orElseThrow().getChallenge().getId();
+        assertFalse(intake.detail(challengeId,user(Role.UNIVERSITY).getId()).allowedTransitions().contains(ChallengeStatus.PROTOTYPE));
+        var done=send(patch(mp),Role.UNIVERSITY,Map.of("title","Prototype","description","Built","dueDate","2030-01-01","status","COMPLETED","outcome","Working filter tested"),200);assertFalse(done.get("completedAt").isNull());
+        assertTrue(intake.detail(challengeId,user(Role.UNIVERSITY).getId()).allowedTransitions().contains(ChallengeStatus.PROTOTYPE));
+        workflow.genericTransition(challengeId,user(Role.UNIVERSITY),new WorkflowService.Command(ChallengeStatus.PROTOTYPE,null,null,null,null));
     }
     @Test void fundingValidationFirstPledgeAndAnalytics()throws Exception {
         long initialPledges=send(get("/api/industry/pledges"),Role.INDUSTRY,null,200).get("totalElements").asLong();

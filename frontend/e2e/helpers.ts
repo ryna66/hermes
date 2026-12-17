@@ -9,9 +9,16 @@ export const phones = {
   INDUSTRY: '9000000003', GOVERNMENT: '9000000004',
 } as const
 
+export function phoneSignIn(page: Page) {
+  return page.getByRole('button', {name: /^(Request OTP|Sign in with phone)$/}).first()
+}
+
 // Only inspect bytes appended after this UI request, like scripts/e2e.py.
 // Poll a boolean so assertion diagnostics never include the code or log contents.
 export async function requestOtp(page: Page, phone: string): Promise<string> {
+  await expect(phoneSignIn(page)).toBeVisible()
+  const phoneButton = page.getByRole('button', {name: 'Sign in with phone', exact: true})
+  if (await phoneButton.isVisible()) await phoneButton.click()
   await page.getByLabel('Phone', { exact: true }).fill(phone)
   const logPath = process.env.SIH_CORE_LOG || '/tmp/sih-core.log'
   const before = await stat(logPath)
@@ -40,11 +47,10 @@ export async function login(page: Page, role: keyof typeof phones) {
   await page.goto('/login')
   const logout = page.getByRole('button', { name: 'Log out', exact: true })
   // Waiting for either branch also handles the restored account lookup on reload.
-  await expect(logout.or(page.getByRole('button', { name: 'Request OTP', exact: true }))).toBeVisible()
+  await expect(logout.or(phoneSignIn(page))).toBeVisible()
   if (await logout.isVisible()) {
     await logout.click()
     await page.goto('/login')
-    await expect(page.getByRole('button', { name: 'Request OTP', exact: true })).toBeVisible()
   }
   const code = await requestOtp(page, phones[role])
   await page.getByLabel('OTP', { exact: true }).fill(code)
@@ -91,6 +97,14 @@ export async function findReport(page: Page, title: string, href: string, kind: 
   const next = main.getByRole('button', { name: 'Next', exact: true })
   for (let number = 1; ; number++) {
     await expect(main.getByText(new RegExp(`^Page ${number}(?: of|;)`))).toBeVisible()
+    if (kind === 'admin') {
+      const row = main.getByRole('article',{name:title,exact:true}).filter({has:page.locator(`a[href="${href}"]`)})
+      if (await row.count()) {
+        const summary = row.locator('.queue-summary[aria-expanded="false"]')
+        if (await summary.count()) await summary.click()
+        return row
+      }
+    }
     const link = page.getByRole('link', { name: title, exact: true }).and(page.locator(`a[href="${href}"]`))
     if (await link.count()) {
       await expect(link).toBeVisible()
@@ -107,12 +121,12 @@ export async function detailValue(page: Page, label: string, value: string) {
   await expect(page.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]')).toHaveText(label === 'Status' ? statusLabels[value as Status] : value)
 }
 
-export async function move(page: Page, target: Status, reason?: string, category?: string) {
+export async function move(page: Page, target: Status, text?: string, category?: string) {
   await page.getByRole('button', { name: transitionLabel(target, 'SUBMITTED'), exact: true }).click()
   const form = page.locator('form').filter({ has: page.getByRole('heading', { name: transitionLabel(target, 'SUBMITTED'), exact: true }) })
   await expect(form).toBeVisible()
   if (category) await form.locator('select[name="category"]').selectOption(category)
-  if (reason) await form.locator('textarea[name="reason"]').fill(reason)
+  if (text) await form.locator(target === 'IMPACT_EVALUATED' ? 'textarea[name="impactSummary"]' : 'textarea[name="reason"]').fill(text)
   await form.getByRole('button', { name: 'Submit action', exact: true }).click()
   await expect(form).toHaveCount(0)
 }

@@ -152,6 +152,7 @@ class AuthIntegrationTest {
             http.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
                     .content(json.writeValueAsString(Map.of("name", "New citizen", "phone", phone, "role", "ADMIN"))))
                     .andExpect(status().isCreated()).andExpect(jsonPath("$.expiresAt").exists())
+                    .andExpect(jsonPath("$.resendAfter").exists())
                     .andExpect(jsonPath("$.otp").doesNotExist());
             assertEquals(Role.CITIZEN, users.findByPhone(phone).orElseThrow().getRole());
             verify(phone, delivery.codes.get(phone), 200);
@@ -190,6 +191,7 @@ class AuthIntegrationTest {
         http.perform(post("/api/auth/otp/request").contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of("phone", phone))))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.expiresAt").exists())
+                .andExpect(jsonPath("$.resendAfter").exists())
                 .andExpect(jsonPath("$.otp").doesNotExist());
         return delivery.codes.get(phone);
     }

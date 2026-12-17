@@ -22,7 +22,9 @@ public record NextAction(Role responsibleRole, String instruction, Instant deadl
         }
         return switch (challenge.getStatus()) {
             case SUBMITTED -> new NextAction(Role.ADMIN, "Review the report, including any manual moderation, and validate or reject it.", null);
-            case VALIDATED -> new NextAction(Role.ADMIN, "Confirm the category and categorize the report, or reject it with a reason.", null);
+            case VALIDATED -> new NextAction(Role.ADMIN, challenge.isCategoryConfirmed()
+                    ? "Move the report to allocation, or reject it with a reason."
+                    : "Confirm the category and categorize the report, or reject it with a reason.", null);
             case CATEGORIZED -> new NextAction(Role.ADMIN, "Select and assign a university.", null);
             case ASSIGNED -> assignment(challenge, now);
             case PROPOSAL_CREATED -> new NextAction(Role.INDUSTRY, "Review the project and record support; the first valid pledge advances the workflow.", null);

@@ -42,6 +42,10 @@ class WorkflowIntegrationTest {
     @Autowired JwtEncoder encoder;
     @Autowired PlatformTransactionManager transactions;
 
+    @Test void explorerRejectsOffsetsBeyondTheJpaLimit() throws Exception {
+        http.perform(get("/api/challenges").param("page", "107374183").param("size", "20"))
+                .andExpect(status().isBadRequest());
+    }
     @Test void jsonSubmissionDefaultsAndPublicExplorerAreSanitized() throws Exception {
         long eventCount = events.count(), notificationCount = notifications.count();
         UUID id = submit(null);
@@ -220,6 +224,11 @@ class WorkflowIntegrationTest {
         http.perform(get(path).header("Authorization", token(other))).andExpect(jsonPath("$.latitude").isEmpty());
         http.perform(get(path + "/publication").header("Authorization", token(other))).andExpect(status().isForbidden());
         http.perform(get(path + "/publication").header("Authorization", universityToken)).andExpect(status().isForbidden());
+        http.perform(get(path + "/publication").header("Authorization", adminToken))
+                .andExpect(jsonPath("$.availableDecisions.length()").value(1))
+                .andExpect(jsonPath("$.availableDecisions[0]").value("HIDE_REPORT"));
+        http.perform(post(adminPath).header("Authorization", adminToken).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"decision\":\"HIDE_AUDIO\",\"reason\":\"No recording\"}")).andExpect(status().isConflict());
 
         String request = "{\"type\":\"WITHDRAWAL\",\"explanation\":\"Private correction detail\"}";
         var saved = http.perform(post(path + "/publication").header("Authorization", ownerToken).contentType(MediaType.APPLICATION_JSON).content(request))
@@ -237,6 +246,8 @@ class WorkflowIntegrationTest {
         http.perform(post(adminPath).header("Authorization", adminToken).contentType(MediaType.APPLICATION_JSON).content(decision))
                 .andExpect(status().isConflict());
         http.perform(get(path)).andExpect(status().isNotFound());
+        http.perform(get(path + "/publication").header("Authorization", adminToken))
+                .andExpect(jsonPath("$.availableDecisions").isEmpty());
         http.perform(get("/api/challenges").param("district", "Test District").param("status", "ASSIGNED"))
                 .andExpect(jsonPath("$.totalElements").value(0));
         http.perform(get(path).header("Authorization", ownerToken)).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("ASSIGNED"));

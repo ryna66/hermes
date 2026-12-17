@@ -53,8 +53,10 @@ public class OtpService {
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Account is unavailable"));
     }
 
+    public record OtpResponse(Instant expiresAt, Instant resendAfter) { }
+
     @Transactional(noRollbackFor=ResponseStatusException.class)
-    public Instant issue(String phone) {
+    public OtpResponse issue(String phone) {
         User user=lockAccount(phone);
         Instant now=clock.instant();
         var state=pending.findById(user.getId()).orElseGet(()->new AccountOtp(user.getId()));
@@ -74,7 +76,7 @@ public class OtpService {
             state.digest=null;
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"OTP delivery unavailable");
         }
-        return state.expiresAt;
+        return new OtpResponse(state.expiresAt, state.resendAfter);
     }
 
     @Transactional(noRollbackFor=ResponseStatusException.class)

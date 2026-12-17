@@ -37,14 +37,14 @@ function OwnPledges() {
   useEffect(() => {
     const query = {page, size:20, ...(sort && {sort})}
     activeQuery.current = query
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset stale results while synchronizing a new request.
-    setResult(null); setError(null)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the previous error on a new request.
+    setError(null)
     api.industryPledges(query).then(result => {if (activeQuery.current === query) setResult(result)})
       .catch(error => {if (activeQuery.current === query) setError(error)})
     return () => {activeQuery.current = null}
   }, [page,reload,sort])
   return <section aria-label="Your organization's pledges"><h2>Your organization's pledges</h2><p>Review each commitment, record deliveries and check what the university has acknowledged.</p>
-    <SortSelect value={sort} onChange={order => {setSort(order);setPage(0)}}/>
-    <button onClick={() => setReload(n => n+1)}>Refresh pledges</button><ErrorDisplay error={error}/>{!result ? !error && <Loading/> : <><p>Page {result.number+1}; {result.totalElements} pledges</p><div className="pledge-list">{result.content.map(p => <article key={p.id}><h3><Link to={`/projects/${p.projectId}`}>Project {p.projectId}</Link></h3><p>Support type: {p.supportType.replaceAll('_',' ').toLowerCase()}</p>{p.fulfillment ? <PledgeFulfillment summary={p.fulfillment} role="INDUSTRY" changed={refreshTotals}/> : <><p>{p.description}</p><p>Pledged amount: {p.amount==null ? 'Not specified' : `${p.amount} ${p.currency ?? ''}`}</p></>}</article>)}</div>{!result.content.length && <p>No pledges have been recorded.</p>}<nav aria-label="Own pledges pagination"><button disabled={page===0} onClick={() => setPage(p => p-1)}>Previous pledges</button><button disabled={result.last} onClick={() => setPage(p => p+1)}>Next pledges</button></nav></>}</section>
+    <SortSelect value={sort} onChange={order => {setResult(null);setSort(order);setPage(0)}}/>
+    <button onClick={() => setReload(n => n+1)}>Refresh pledges</button><ErrorDisplay error={error}/>{!result ? !error && <Loading/> : <><p>Page {result.number+1}; {result.totalElements} pledges</p><div className="pledge-list">{result.content.map(p => <article key={p.id}><h3><Link to={`/projects/${p.projectId}`}>Project {p.projectId}</Link></h3><p>Support type: {p.supportType.replaceAll('_',' ').toLowerCase()}</p>{p.fulfillment ? <PledgeFulfillment summary={p.fulfillment} role="INDUSTRY" changed={refreshTotals}/> : <><p>{p.description}</p><p>Pledged amount: {p.amount==null ? 'Not specified' : `${p.amount} ${p.currency ?? ''}`}</p></>}</article>)}</div>{!result.content.length && <p>No pledges have been recorded.</p>}<nav aria-label="Own pledges pagination"><button disabled={page===0} onClick={() => {setResult(null);setPage(p => p-1)}}>Previous pledges</button><button disabled={result.last} onClick={() => {setResult(null);setPage(p => p+1)}}>Next pledges</button></nav></>}</section>
 }
 export function IndustryDashboard() {return <div className="support-content"><h1>Industry dashboard</h1><p>Manage your commitments and find projects that need support.</p><OwnPledges/><Discovery/><PilotInbox role="INDUSTRY"/></div>}

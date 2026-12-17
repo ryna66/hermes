@@ -20,6 +20,33 @@ class AnalyticsServiceTest extends in.sih.platform.matching.MatchingTestDatabase
     @Autowired ChallengeEventRepository events;
     @Autowired EntityManager em;
 
+    @Test void explorerLinksOnlyCoverGroupsWithPublicReports() {
+        var reports=challenges.findAll();
+        var visible=reports.getFirst();
+        for(var report:reports) {
+            report.setStatus(VALIDATED);
+            report.setCategory(Category.HEALTH);
+            report.setDistrict("Hidden district");
+            report.setDuplicateOf(null);
+        }
+        em.createQuery("update Challenge c set c.publicationHidden=true where c.id<>:id")
+                .setParameter("id",visible.getId()).executeUpdate();
+        em.clear();
+        visible=challenges.findById(visible.getId()).orElseThrow();
+        visible.setDistrict("Visible district");
+        visible.setCategory(null);
+        var d=analytics.dashboard();
+        assertEquals(Set.of("VALIDATED"),d.publicStatuses());
+        assertEquals(Set.of("UNCATEGORIZED"),d.publicCategories());
+        assertEquals(Set.of("Visible district"),d.publicDistricts());
+        assertEquals(reports.size()-1L,d.byDistrict().get("Hidden district"));
+        visible.setStatus(SUBMITTED);
+        assertTrue(analytics.dashboard().publicStatuses().isEmpty());
+        visible.setStatus(VALIDATED);
+        visible.setDuplicateOf(challenges.getReferenceById(reports.getLast().getId()));
+        assertTrue(analytics.dashboard().publicDistricts().isEmpty());
+    }
+
     @Test void averagesCompletedVisitsAndExcludesSameStateFeedbackAndCurrentStage() {
         // Keep reports and other dashboard groups while isolating the stage-duration fixture.
         em.createQuery("update Notification n set n.challengeEvent=null").executeUpdate();

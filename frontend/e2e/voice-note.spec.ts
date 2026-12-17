@@ -66,6 +66,8 @@ test('a citizen can preview, publish and withdraw audio independently of a trans
     await admin.goto('/admin/validation?queue=publication')
     const row = await findReport(admin, title, path, 'admin')
     await row.getByRole('button', {name:'Review publication'}).click()
+    await expect(row.getByRole('option',{name:'Hide public recording'})).toHaveCount(0)
+    await expect(row.getByRole('option',{name:'Hide public transcript'})).toHaveCount(1)
     await row.getByLabel('Publication decision').selectOption('HIDE_REPORT')
     await row.getByLabel('Reason for decision').fill('Withdrawal approved at the reporter’s request.')
     await row.getByRole('button', {name:'Save publication decision'}).click()

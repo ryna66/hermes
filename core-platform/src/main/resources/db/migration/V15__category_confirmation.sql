@@ -1,0 +1,1 @@
+ALTER TABLE challenge ADD COLUMN category_confirmed BOOLEAN NOT NULL DEFAULT FALSE;

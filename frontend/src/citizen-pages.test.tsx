@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
-import { api, ApiError } from './api'
+import { api, API_URL, ApiError } from './api'
 import SubmitChallenge from './SubmitChallenge'
 import { validateChallenge } from './challenge-validation'
 import type { ChallengeFields } from './challenge-validation'
@@ -65,6 +65,10 @@ describe('citizen submission', () => {
     expect(screen.getByRole('link',{name:'Follow progress in My challenges'}).getAttribute('href')).toBe('/my-challenges')
     expect(screen.getByRole('link',{name:'View your challenge'}).getAttribute('href')).toBe('/challenges/c1')
     expect(submit).toHaveBeenCalledWith({...valid,latitude:23,longitude:84,affectedPeople:12,category:null,publishAudio:false},photo,audio)
+    fireEvent.click(screen.getByRole('link',{name:'Submit another report'}))
+    expect(screen.getByLabelText('Title')).toHaveProperty('value','')
+    expect(screen.getByLabelText('Description')).toHaveProperty('value','')
+    expect(screen.queryByText('Remove audio')).toBeNull()
   })
   it('links server field errors and preserves text, evidence and consent for retry',async()=>{
     const saved={id:'c1',aiStatus:'MANUAL_REVIEW'} as Challenge
@@ -101,7 +105,7 @@ describe('citizen submission', () => {
     const photo = new File(['photo'],'p.png',{type:'image/png'}), audio = new File(['audio'],'a.wav',{type:'audio/wav'})
     await api.submitChallenge({title:'Problem',description:'Details',latitude:23,longitude:84,district:'Gumla',affectedPeople:2}, photo, audio)
     const [url, options] = fetcher.mock.calls[0]
-    expect(url).toBe('http://localhost:8080/api/challenges'); expect(options.headers.has('Content-Type')).toBe(false)
+    expect(url).toBe(`${API_URL}/api/challenges`); expect(options.headers.has('Content-Type')).toBe(false)
     expect(options.body.get('challenge').type).toBe('application/json')
     expect(options.body.get('photo').name).toBe('p.png'); expect(options.body.get('audio').name).toBe('a.wav')
   })
@@ -114,6 +118,21 @@ describe('citizen submission', () => {
     expect(api.transcribe).toHaveBeenCalledWith({audioBase64:'YWJj',mimeType:'audio/wav',language:'en'})
     fireEvent.click(screen.getByRole('button',{name:'Submit challenge'})); await waitFor(() => expect(submit).toHaveBeenCalled())
   })
+  it.each([
+    ['Keep my description',valid.description],
+    ['Replace description','Spoken problem'],
+    ['Append to description',valid.description+'\nSpoken problem'],
+  ])('preserves typed text until the user selects %s',async(button,expected)=>{
+    vi.spyOn(api,'transcribe').mockResolvedValue({text:'Spoken problem',status:'TRANSCRIBED',message:'Transcription ready'})
+    showSubmit(); fill()
+    fireEvent.change(screen.getByLabelText('Upload audio'),{target:{files:[new File(['abc'],'a.wav',{type:'audio/wav'})]}})
+    fireEvent.click(screen.getByText('Transcribe audio'))
+    await screen.findByText('Spoken problem')
+    expect(screen.getByLabelText('Description')).toHaveProperty('value',valid.description)
+    fireEvent.click(screen.getByText(button))
+    expect(screen.getByLabelText('Description')).toHaveProperty('value',expected)
+    expect(screen.queryByRole('region',{name:'Transcript preview'})).toBeNull()
+  })
   it('fills an editable description when transcription succeeds', async () => {
     vi.spyOn(api,'transcribe').mockResolvedValue({text:'Spoken problem',status:'TRANSCRIBED',message:'Transcription ready'})
     showSubmit(); fireEvent.change(screen.getByLabelText('Upload audio'),{target:{files:[new File(['abc'],'a.wav',{type:'audio/wav'})]}}); fireEvent.click(screen.getByText('Transcribe audio'))
@@ -124,10 +143,56 @@ describe('citizen submission', () => {
     const transcribe = vi.spyOn(api,'transcribe'); showSubmit(); fireEvent.change(screen.getByLabelText('Upload audio'),{target:{files:[new File([new Uint8Array(1048577)],'a.wav',{type:'audio/wav'})]}}); fireEvent.click(screen.getByText('Transcribe audio'))
     expect(await screen.findByRole('alert')).toHaveProperty('textContent',expect.stringContaining('1048576')); expect(transcribe).not.toHaveBeenCalled()
   })
+  it('keeps manual coordinates when a location request finishes late',()=>{
+    const getCurrentPosition=vi.fn()
+    vi.stubGlobal('navigator',{geolocation:{getCurrentPosition}})
+    showSubmit()
+    fireEvent.click(screen.getByText('Use my location'))
+    fill()
+    act(()=>getCurrentPosition.mock.calls[0][0]({coords:{latitude:25,longitude:86}}))
+    expect(screen.getByLabelText('Latitude')).toHaveProperty('value',valid.latitude)
+    expect(screen.getByLabelText('Longitude')).toHaveProperty('value',valid.longitude)
+  })
+  it('can discard an invalid photo without restarting the report',async()=>{
+    const submit=vi.spyOn(api,'submitChallenge').mockResolvedValue({id:'c1'} as Challenge)
+    showSubmit();fill()
+    fireEvent.change(screen.getByLabelText('Photo (optional)'),{target:{files:[new File([],'empty.png',{type:'image/png'})]}})
+    fireEvent.click(screen.getByText('Submit challenge',{selector:'button'}))
+    fireEvent.click(screen.getByText('Remove photo'))
+    expect(screen.queryByText(/Choose a nonempty PNG/)).toBeNull()
+    fireEvent.click(screen.getByText('Submit challenge',{selector:'button'}))
+    await screen.findByText('Your report was submitted.')
+    expect(submit).toHaveBeenCalledWith(expect.objectContaining({title:valid.title}),undefined,undefined)
+  })
   it('uses geolocation and shows permission errors without losing input', async () => {
     const getCurrentPosition = vi.fn().mockImplementationOnce(success => success({coords:{latitude:24,longitude:85}})).mockImplementationOnce((_success, failure) => failure({message:'Permission denied'}))
     vi.stubGlobal('navigator',{geolocation:{getCurrentPosition}}); showSubmit(); fireEvent.click(screen.getByText('Use my location')); expect(screen.getByLabelText('Latitude')).toHaveProperty('value','24'); expect(screen.getByLabelText('Longitude')).toHaveProperty('value','85')
     fireEvent.click(screen.getByText('Use my location')); expect(await screen.findByRole('alert')).toHaveProperty('textContent',expect.stringContaining('Permission denied'))
+  })
+  it.each(['error','empty'])('keeps the selected upload when a replacement recording ends with %s',async outcome=>{
+    const stop=vi.fn()
+    class Recorder {
+      onerror?: () => void
+      onstop?: () => void
+      ondataavailable?: (e: {data:Blob}) => void
+      start() {}
+      stop() {
+        if (outcome==='error') {
+          this.onerror?.()
+          this.ondataavailable?.({data:new Blob(['partial'])})
+        }
+        this.onstop?.()
+      }
+    }
+    vi.stubGlobal('MediaRecorder',Recorder)
+    vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:async()=>({getTracks:()=>[{stop}]})}})
+    showSubmit()
+    fireEvent.change(screen.getByLabelText('Upload audio'),{target:{files:[new File(['audio'],'original.wav',{type:'audio/wav'})]}})
+    fireEvent.click(screen.getByText('Record audio'))
+    fireEvent.click(await screen.findByText('Stop recording'))
+    expect(screen.getByText(/Selected audio: original.wav/)).toBeTruthy()
+    expect(screen.getByRole('alert').textContent).toContain('Recording failed')
+    expect(stop).toHaveBeenCalled()
   })
   it('records audio and stops microphone tracks', async () => {
     const stop = vi.fn()
@@ -200,6 +265,13 @@ describe('citizen lists', () => {
 describe('19a empty citizen lists',()=>{
   it('renders no own challenges',async()=>{
     vi.spyOn(api,'ownChallenges').mockResolvedValue(page([]));render(<MemoryRouter><MyChallenges/></MemoryRouter>);await screen.findByText('No challenges submitted.')
+  })
+  it('retries a failed notification list without leaving the page',async()=>{
+    vi.spyOn(api,'notifications').mockRejectedValueOnce(new Error('Offline')).mockResolvedValue(page([]))
+    render(<MemoryRouter><Notifications/></MemoryRouter>)
+    fireEvent.click(await screen.findByText('Retry loading notifications'))
+    await screen.findByText('No notifications.')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
   it('renders no notifications',async()=>{
     vi.spyOn(api,'notifications').mockResolvedValue(page([]));render(<MemoryRouter><Notifications/></MemoryRouter>);await screen.findByText('No notifications.')

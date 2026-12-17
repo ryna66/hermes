@@ -14,10 +14,10 @@ public interface ChallengeRepository extends JpaRepository<Challenge, UUID>, Jpa
 
     @Query("""
         from Challenge c where c.duplicateOf is null and c.status <> REJECTED and c.id <> :id
-        and c.embeddingModel = :model and c.embeddingText is not null and c.createdAt <= :created
+        and c.createdAt <= :created
         and c.latitude between :south and :north
         """)
-    List<Challenge> nearby(UUID id, String model, java.time.Instant created, double south, double north);
+    List<Challenge> nearby(UUID id, java.time.Instant created, double south, double north);
 
     interface Workload { UUID getUniversity(); long getTotal(); }
     @Query("""
@@ -29,12 +29,14 @@ public interface ChallengeRepository extends JpaRepository<Challenge, UUID>, Jpa
 
     interface ReportGroup {
         ChallengeStatus getStatus(); Category getCategory(); String getDistrict(); UUID getUniversity();
-        long getTotal(); long getMerged();
+        long getTotal(); long getMerged(); long getVisible();
     }
     @Query("""
         select c.status as status, c.category as category, c.district as district,
-        c.assignedUniversity.id as university, count(c) as total, count(c.duplicateOf.id) as merged
+        c.assignedUniversity.id as university, count(c) as total, count(c.duplicateOf.id) as merged,
+        sum(case when c.duplicateOf is null and c.publicationHidden = false and c.status not in :unpublished
+            then 1 else 0 end) as visible
         from Challenge c group by c.status,c.category,c.district,c.assignedUniversity.id
         """)
-    List<ReportGroup> reportGroups();
+    List<ReportGroup> reportGroups(java.util.Set<ChallengeStatus> unpublished);
 }

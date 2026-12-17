@@ -1,5 +1,6 @@
 package in.sih.platform.challenge;
 
+import static in.sih.platform.project.CollaborationService.paging;
 import in.sih.platform.notification.NotificationService;
 import in.sih.platform.user.*;
 import in.sih.platform.workflow.WorkflowService;
@@ -47,9 +48,8 @@ public class ClarificationService {
     @Transactional(readOnly=true)
     public History history(UUID id,UUID actorId,int page,int size) {
         User actor=intake.actor(actorId); Challenge c=workflow.requireChallenge(id); readable(c,actor);
-        require(page>=0 && size>=1 && size<=100,"Page must be nonnegative and size between 1 and 100");
         boolean canRequest=actor.getRole()==Role.ADMIN && eligible(c) && !clarifications.existsByChallengeIdAndReplyIsNull(id);
-        return new History(canRequest,clarifications.findByChallengeId(id,PageRequest.of(page,size,Sort.by("createdAt").and(Sort.by("id"))))
+        return new History(canRequest,clarifications.findByChallengeId(id,paging(page,size,Sort.by("createdAt").and(Sort.by("id"))))
                 .map(q->view(q,c,actor)));
     }
     public Entry ask(UUID id,UUID actorId,String question) {

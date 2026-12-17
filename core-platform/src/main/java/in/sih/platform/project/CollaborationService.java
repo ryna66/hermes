@@ -225,6 +225,7 @@ public class CollaborationService {
     }
     public static PageRequest paging(int page,int size,Sort sort) {
         require(page>=0 && size>0 && size<=100,"Invalid pagination");
+        require((long) page * size <= Integer.MAX_VALUE,"Page offset exceeds the supported limit");
         return PageRequest.of(page,size,sort);
     }
     private void notify(Project p,String message) { notifications.notify(p.getChallenge(),null,null,message); }

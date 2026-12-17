@@ -26,12 +26,15 @@ function referenceCode() {
 
 export function EmailLogin({phoneForm}: {phoneForm: ReactNode}) {
   const [mode, setMode] = useState<Mode>('login')
-  return <><nav aria-label="Account access">
-    {Object.entries(choices).map(([id, label]) => <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id as Mode)}>{label}</button>)}
-  </nav>{mode === 'phone' ? phoneForm : <EmailAccessForm key={mode} mode={mode}/>}</>
+  const choice = (id: Mode) => <button type="button" aria-pressed={mode === id} onClick={() => setMode(id)}>{choices[id]}</button>
+  return <>
+    <nav aria-label="Sign in">{choice('login')}{choice('phone')}</nav>
+    {mode === 'phone' ? phoneForm : <EmailAccessForm key={mode} mode={mode} onReset={() => setMode('reset')}/>}
+    <nav aria-label="Account access">{choice('register')}{choice('activation')}{choice('apply')}{choice('status')}</nav>
+  </>
 }
 
-function EmailAccessForm({mode}: {mode: Exclude<Mode, 'phone'>}) {
+function EmailAccessForm({mode, onReset}: {mode: Exclude<Mode, 'phone'>; onReset: () => void}) {
   const auth = useAuth()
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
@@ -113,12 +116,14 @@ function EmailAccessForm({mode}: {mode: Exclude<Mode, 'phone'>}) {
       <legend>{challenge ? 'Verify emailed code' : 'Access details'}</legend>
       {challenge ? <>
         <p>Code expires at {new Date(challenge.expiresAt).toLocaleTimeString()}. Resend available at {new Date(challenge.resendAfter).toLocaleTimeString()}.</p>
-        <label>Email code <input name="code" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9]{6}"/></label>
+        <label>Email code <input key={challenge.resendAfter} name="code" autoComplete="one-time-code" inputMode="numeric" required pattern="[0-9]{6}"/></label>
         <button type="button" disabled={!cooldownElapsed} onClick={() => void run(async () => {
+          setNotice('')
           setChallenge(await api.emailResend(challenge.challengeId))
+          setNotice('A new code was sent. Enter the latest code from your email.')
           setCooldownElapsed(false)
         })}>Resend code</button>
-        <button type="button" onClick={() => {setChallenge(null); setError(null)}}>Use a different email</button>
+        <button type="button" onClick={() => {setChallenge(null); setError(null); setNotice('')}}>Use a different email</button>
       </> : <>
         {(mode === 'register' || mode === 'apply') && <label>Name <input name="name" autoComplete="name" required maxLength={200}/></label>}
         {mode !== 'status' && emailInput}
@@ -131,11 +136,13 @@ function EmailAccessForm({mode}: {mode: Exclude<Mode, 'phone'>}) {
         {mode === 'status' && <label>Private reference <input name="reference" required maxLength={43} autoComplete="off"/></label>}
       </>}
       <button>{challenge ? 'Verify and sign in' : mode === 'login' ? 'Send sign-in code' : mode === 'apply' ? 'Submit application' : mode === 'status' ? 'Check status' : 'Send link'}</button>
+      {mode === 'login' && !challenge && <button type="button" onClick={onReset}>{choices.reset}</button>}
     </fieldset></form>}{busy && <Loading/>}</>
 }
 
 export function EmailPassword({reset = false}: {reset?: boolean}) {
   const {hash} = useLocation()
+  const {logout} = useAuth()
   const [token, setToken] = useState(() => hash.slice(1))
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -155,6 +162,7 @@ export function EmailPassword({reset = false}: {reset?: boolean}) {
     setBusy(true)
     try {
       await api.emailPassword(token, password, reset)
+      if (reset) logout()
       form.reset()
       setToken('')
       setSaved(true)

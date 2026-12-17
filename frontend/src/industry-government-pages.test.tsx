@@ -16,7 +16,7 @@ afterEach(() => vi.restoreAllMocks())
 const project: Project={id:'p1',challengeId:'c1',universityId:'org1',title:'Water project',proposalText:null,impactSummary:'Safer water',status:'PROPOSAL_CREATED',team:null,milestones:[{id:'m1',title:'Survey',description:'Visit site',dueDate:'2026-12-01',status:'COMPLETED',outcome:'Survey completed',completedAt:'2026-11-16T00:00:00Z'}]}
 const pledge: SupportView={id:'s1',projectId:'p1',industryOrganizationId:'i1',supportType:'FUNDING',amount:100,currency:'INR',description:'Repair support'}
 const detail: Detail={id:'c1',title:'Water report',description:'Repair borewell',district:'Gumla',latitude:23,longitude:84,category:'WATER_SANITATION',affectedPeople:12,status:'PROPOSAL_CREATED',hasPhoto:false,hasAudio:false,fixedConfirmedAt:null,createdAt:'2026-11-01T00:00:00Z',aiStatus:'ENRICHED',timeline:[],allowedTransitions:['INDUSTRY_CONNECTED'],nextAction:{responsibleRole:'ADMIN',instruction:'Review the report.',deadline:null}}
-const empty: Dashboard={byStatus:{},byCategory:{},byDistrict:{},open:0,resolved:0,rejected:0,universityParticipation:{},industryPledges:{},pledgesByType:{},fundingByCurrency:{},averageStageSeconds:{},stageSamples:{},uniqueIncidents:0,uniqueIncidentsByDistrict:{},industryNames:{}}
+const empty: Dashboard={publicStatuses:[],publicCategories:[],publicDistricts:[],byStatus:{},byCategory:{},byDistrict:{},open:0,resolved:0,rejected:0,universityParticipation:{},industryPledges:{},pledgesByType:{},fundingByCurrency:{},averageStageSeconds:{},stageSamples:{},uniqueIncidents:0,uniqueIncidentsByDistrict:{},industryNames:{}}
 function page<T>(content:T[],last=true): Page<T> {return {content,last,number:0,size:20,totalElements:content.length,totalPages:last ? 1 : 2}}
 function change(label: string, value: string) {fireEvent.change(screen.getByLabelText(label),{target:{value}})}
 function show(element: ReactNode,role: Role='INDUSTRY',path='/industry') {
@@ -30,7 +30,7 @@ describe('pledge form',() => {
     const {pledgeCall}=form();change('Support description','Equipment grant');change('Amount','99999999999999999.99');change('Currency','INR');submitPledge()
     await screen.findByText('Your pledge was recorded.')
     expect(pledgeCall).toHaveBeenCalledWith('p1',expect.objectContaining({amount:'99999999999999999.99',currency:'INR'}))
-    expect(screen.getByRole('status').closest('[tabindex="-1"]')).toBe(document.activeElement)
+    await waitFor(() => expect(screen.getByRole('status').closest('[tabindex="-1"]')).toBe(document.activeElement))
   })
   it('validates paired non-funding measures and clears them after saving',async()=>{
     const {pledgeCall}=form();change('Support type','MENTORSHIP');change('Support description','Water sampling training');change('Promised quantity','12.25');submitPledge()
@@ -86,6 +86,20 @@ describe('industry pages',() => {
     const ready=await screen.findByRole('link',{name:'Water project'});expect(ready.getAttribute('href')).toBe('/projects/p1');expect(screen.getByRole('link',{name:'Supported project'}).getAttribute('href')).toBe('/projects/p2')
     const own=await screen.findByRole('region',{name:"Your organization's pledges"});expect(await within(own).findByText('Repair support')).toBeTruthy();expect(within(own).getByText('Pledged amount: 100 INR')).toBeTruthy();expect(within(own).getByRole('link').getAttribute('href')).toBe('/projects/p1')
   })
+  it('preserves a delivery in review when refreshing the same pledge',async()=>{
+    const fulfillment={...pledge,unit:'INR',promised:'100',delivered:'0',received:'0',remaining:'100'}
+    vi.spyOn(api,'industryProjects').mockResolvedValue(page([]))
+    vi.spyOn(api,'industryPledges').mockResolvedValueOnce(page([{...pledge,fulfillment}]))
+      .mockResolvedValue(page([{...pledge,fulfillment:{...fulfillment,delivered:'30',remaining:'70'}}]))
+    show(<IndustryDashboard/>)
+    await screen.findByLabelText('Delivered increment')
+    change('Delivered increment','80')
+    fireEvent.click(screen.getByText('Review entry'))
+    fireEvent.click(screen.getByText('Refresh pledges'))
+    await screen.findByRole('row',{name:'Still to deliver 70 INR'})
+    expect(screen.getByLabelText('Delivered increment')).toHaveProperty('value','80')
+    expect(screen.getByText('Confirm entry')).toHaveProperty('disabled',true)
+  })
   it('paginates projects and pledges independently',async() => {
     const projects=vi.spyOn(api,'industryProjects').mockResolvedValue(page([project],false));const pledges=vi.spyOn(api,'industryPledges').mockResolvedValue(page([pledge],false));show(<IndustryDashboard/>);await screen.findByText('Next projects');await screen.findByText('Next pledges')
     fireEvent.click(screen.getByText('Next projects'));await waitFor(() => expect(projects).toHaveBeenLastCalledWith({page:1,size:20}));expect(pledges).toHaveBeenCalledOnce()
@@ -102,6 +116,16 @@ describe('industry pages',() => {
   })
 })
 describe('government analytics',() => {
+  it('returns to pending issues when another reviewer empties the last page',async()=>{
+    const issue={id:'i1',challengeId:'c1',title:'Broken tap',district:'Gumla',reportedAt:'2026-12-01T00:00:00Z'}
+    vi.spyOn(api,'analytics').mockResolvedValue(empty)
+    const pending=vi.mocked(api.pendingFollowUps).mockResolvedValueOnce(page([issue],false))
+      .mockResolvedValueOnce({...page([]),number:1}).mockResolvedValue(page([issue]))
+    show(<GovernmentAnalytics/>,'GOVERNMENT','/government')
+    fireEvent.click(await screen.findByText('Next pending reports'))
+    await waitFor(()=>expect(pending.mock.calls.map(([n])=>n)).toEqual([0,1,0]))
+    await screen.findByText('Broken tap')
+  })
   it('rounds long duration averages while retaining zero, missing values and sample counts',async()=>{
     vi.spyOn(api,'analytics').mockResolvedValue({...empty,averageStageSeconds:{SUBMITTED:12.3456789,VALIDATED:0},stageSamples:{SUBMITTED:3,VALIDATED:2,CATEGORIZED:1}})
     show(<GovernmentAnalytics/>,'GOVERNMENT','/government')
@@ -129,9 +153,12 @@ describe('government analytics',() => {
     const {container}=render(<CountChart title="Zero chart" counts={{SUBMITTED:0,VALIDATED:0}}/>);expect(screen.getByRole('figure',{name:'Zero chart'})).toBeTruthy();expect(container.querySelector('svg')).toBeTruthy()
   })
   it('renders counts, sorted districts, global unique incidents and outcome samples',async() => {
-    vi.spyOn(api,'analytics').mockResolvedValue({...empty,byStatus:{SUBMITTED:3,DEPLOYED:2},byCategory:{HEALTH:4,UNCATEGORIZED:1},uniqueIncidentsByDistrict:{Gumla:1,Ranchi:3},industryNames:{i1:"Pilot partner"},byDistrict:{Gumla:1,Ranchi:4},uniqueIncidents:4,open:3,resolved:2,universityParticipation:{org1:2},industryPledges:{i1:1},pledgesByType:{FUNDING:1},fundingByCurrency:{INR:100},averageStageSeconds:{SUBMITTED:12.5},stageSamples:{SUBMITTED:2}})
+    vi.spyOn(api,'analytics').mockResolvedValue({...empty,publicStatuses:['DEPLOYED'],publicCategories:['UNCATEGORIZED'],publicDistricts:['Ranchi'],byStatus:{SUBMITTED:3,DEPLOYED:2},byCategory:{HEALTH:4,UNCATEGORIZED:1},uniqueIncidentsByDistrict:{Gumla:1,Ranchi:3},industryNames:{i1:"Pilot partner"},byDistrict:{Gumla:1,Ranchi:4},uniqueIncidents:4,open:3,resolved:2,universityParticipation:{org1:2},industryPledges:{i1:1},pledgesByType:{FUNDING:1},fundingByCurrency:{INR:100},averageStageSeconds:{SUBMITTED:12.5},stageSamples:{SUBMITTED:2}})
     show(<GovernmentAnalytics/>,'GOVERNMENT','/government');const districts=await screen.findByRole('table',{name:'Districts by report count'});const rows=within(districts).getAllByRole('row');expect(rows[1].textContent).toBe('Ranchi4');expect(rows[2].textContent).toBe('Gumla1')
     expect(within(districts).getByRole('link',{name:'Ranchi'}).getAttribute('href')).toBe('/explore?district=Ranchi');expect(screen.getByRole('table',{name:'Unique incidents by district'}).textContent).toContain('Ranchi3');expect(screen.getByText('Pilot partner')).toBeTruthy();expect(screen.getByRole('link',{name:'Uncategorized'}).getAttribute('href')).toBe('/explore?category=UNCATEGORIZED')
+    expect(screen.getByText(/Links open only public reports/)).toBeTruthy()
+    expect(screen.getByRole('link',{name:'Deployed'}).getAttribute('href')).toBe('/explore?status=DEPLOYED')
+    for (const name of ['Submitted','Health','Gumla']) expect(screen.queryByRole('link',{name})).toBeNull()
     const totals=screen.getByRole('table',{name:'Report totals and outcomes'});expect(within(totals).getByText('Unique incidents').closest('tr')?.textContent).toBe('Unique incidents4');expect(within(totals).getByText('Total reports').closest('tr')?.textContent).toBe('Total reports5')
     expect(screen.getByRole('table',{name:'Completed lifecycle stage visits'}).textContent).toContain('Submitted12.52');expect(screen.getByRole('table',{name:'Funding by currency'}).textContent).toContain('INR100')
     expect(screen.getByRole('link',{name:'org1'}).getAttribute('href')).toBe('/universities/org1/departments')

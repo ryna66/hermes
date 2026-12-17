@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.server.ResponseStatusException;
@@ -12,6 +13,11 @@ import org.springframework.dao.OptimisticLockingFailureException;
 @RestControllerAdvice
 public class ApiExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    void responseClosed() {
+        log.debug("Response is no longer writable");
+    }
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<java.util.Map<String,Object>> error(Exception ex,HttpServletRequest request) {

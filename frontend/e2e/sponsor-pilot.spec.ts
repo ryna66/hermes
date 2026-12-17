@@ -15,8 +15,8 @@ test('sponsor-backed project: pledge fulfillment, deployment and citizen follow-
   await report.getByRole('button',{name:'Invite a university and sponsor'}).click()
   await report.getByLabel('Pilot university').selectOption({label:'University 1'})
   await report.getByLabel('Pilot sponsor').selectOption({label:'Industry 1'})
-  await report.getByRole('button',{name:'Send pilot invitation'}).click()
-  await expect(page.getByText('Pilot invitation sent.')).toBeVisible()
+  await report.getByRole('button',{name:'Send invitation to university'}).click()
+  await expect(page.getByText('Pilot invitation sent to University 1.')).toBeVisible()
 
   async function openPilot(role:'UNIVERSITY'|'INDUSTRY'|'ADMIN') {
     await login(page,role)

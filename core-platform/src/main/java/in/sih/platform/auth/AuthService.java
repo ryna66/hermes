@@ -26,7 +26,7 @@ public class AuthService {
     }
 
     @Transactional
-    public Instant register(String name, String phone) {
+    public OtpService.OtpResponse register(String name, String phone) {
         if (emailIdentityEnabled) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Use email to register a citizen account");
         if (users.existsByPhone(phone)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Phone is already registered");
         User user = new User();
@@ -35,7 +35,7 @@ public class AuthService {
         return otps.issue(phone);
     }
 
-    public Instant requestOtp(String phone) {
+    public OtpService.OtpResponse requestOtp(String phone) {
         return otps.issue(phone);
     }
 

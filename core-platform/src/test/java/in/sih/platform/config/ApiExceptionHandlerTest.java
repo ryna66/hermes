@@ -13,6 +13,7 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 import org.springframework.web.server.ResponseStatusException;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -59,8 +60,17 @@ class ApiExceptionHandlerTest {
         assertThat(output.toString()).doesNotContain("Unexpected server failure");
     }
 
+    @Test void disconnectedResponseDoesNotTriggerAnotherWrite(CapturedOutput output) throws Exception {
+        http.perform(get("/api/diagnostics/disconnected"))
+                .andExpect(content().string("")).andExpect(header().doesNotExist("X-Request-Id"));
+        assertThat(output.toString()).doesNotContain("Unexpected server failure");
+    }
+
     @RestController
     static class FailureController {
+        @GetMapping("/api/diagnostics/disconnected") void disconnected() throws AsyncRequestNotUsableException {
+            throw new AsyncRequestNotUsableException("Response is closed");
+        }
         @GetMapping("/api/diagnostics/fail/{secret}") void fail(@PathVariable String secret) {
             throw new IllegalStateException("Failure details: "+secret+" 9876500042 654321 secret-bearer-token");
         }

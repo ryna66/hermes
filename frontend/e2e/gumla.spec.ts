@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { detailValue, findReport, login, move, submitReport, uniqueTitle } from './helpers.ts'
 
-test('Gumla borewell: citizen report through government PILOT', async ({ page }) => {
+test('Gumla borewell from citizen report to verified citizen confirmation', async ({ page }) => {
   const title = uniqueTitle()
   const projectTitle = `Water testing project ${title}`
   const teamName = `Gumla team ${Date.now()}`
@@ -23,32 +23,48 @@ test('Gumla borewell: citizen report through government PILOT', async ({ page })
   await report.getByRole('button', {name:'View duplicate candidates'}).click()
   await expect(report.getByRole('region',{name:'Duplicate review',exact:true})
     .locator(`a[href="${original}"]`)).toBeVisible()
+  await report.getByRole('button', {name:`Compare with ${title}`,exact:true}).click()
   await expect(report.getByText('Report to merge',{exact:true})).toBeVisible()
-  await report.getByRole('button', {name:`Use ${title} as original`,exact:true}).click()
   await expect(report.getByLabel('Original report to keep', { exact: true })).toHaveValue(original.split('/').at(-1)!)
-  await report.getByRole('button', { name: `Merge into ${title}`, exact: true }).click()
+  await report.getByRole('button', { name: `Merge reports into ${title}`, exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: `${title}: merged into` })).toBeVisible()
   await page.goto(original)
   await detailValue(page, 'Affected people', '10')
+  await login(page, 'CITIZEN')
+  await page.goto('/my-challenges')
+  const merged = await findReport(page, title, duplicate, 'own')
+  await expect(merged).toContainText('Status: Merged')
+  await merged.getByRole('link',{name:title,exact:true}).click()
+  await expect(page.locator('.report-meta dd')).toHaveText('Merged')
+  await page.getByRole('button',{name:'Open private clarification'}).click()
+  await expect(page.getByText('Private clarification is read-only on merged reports.')).toBeVisible()
+  await page.getByRole('link',{name:'Open original report'}).click()
+  await expect(page).toHaveURL(original)
+  await detailValue(page, 'Affected people', '10')
 
+  await login(page, 'ADMIN')
   await page.goto('/admin/validation')
   report = await findReport(page, title, original, 'admin')
-  await report.locator('select').selectOption('WATER_SANITATION')
+  await report.getByRole('combobox', {name:'Category', exact:true}).selectOption('WATER_SANITATION')
   await report.getByRole('button', { name: 'Confirm category', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: `${title}: category confirmed.` })).toBeVisible()
+  await page.goto('/admin/validation')
+  report = await findReport(page, title, original, 'admin')
+  await expect(report.getByRole('combobox', {name:'Category', exact:true})).toHaveCount(0)
+  await report.getByRole('button', { name: 'Validate', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: `${title}: validated.` })).toBeVisible()
   // Mutations rebuild the queue and may change pagination; rediscover by run title/ID.
   await page.goto('/admin/validation')
   report = await findReport(page, title, original, 'admin')
-  await report.getByRole('button', { name: 'Validate', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: `${title}: validated.` })).toBeVisible()
-  await page.goto('/admin/validation')
-  report = await findReport(page, title, original, 'admin')
-  await report.locator('select').selectOption('WATER_SANITATION')
-  await report.getByRole('button', { name: 'Categorize', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: `${title}: categorized.` })).toBeVisible()
+  await expect(report.getByText('Confirmed category', {exact:true})).toBeVisible()
+  await expect(report.getByRole('combobox', {name:'Category', exact:true})).toHaveCount(0)
+  await expect(report.getByRole('button', {name:'Confirm category', exact:true})).toHaveCount(0)
+  await report.getByRole('button', {name:'Move to allocation', exact:true}).click()
+  await expect(page.getByRole('status').filter({hasText:`${title}: ready for allocation.`})).toBeVisible()
 
   await page.goto('/admin/allocation')
   report = await findReport(page, title, original, 'admin')
+  await expect(report.getByRole('combobox', {name:'Category', exact:true})).toHaveCount(0)
   await report.getByRole('button', { name: 'View ranked universities', exact: true }).click()
   // Explicitly select University 1 regardless of ranking position.
   await report.getByRole('button', { name: 'Select University 1', exact: true }).click()
@@ -131,14 +147,39 @@ test('Gumla borewell: citizen report through government PILOT', async ({ page })
   await move(page, 'PILOT', 'Reviewed completed prototype evidence; approve a supervised Gumla pilot.')
   await detailValue(page,'Status','PILOT')
 
-  await page.goto(original)
-  await detailValue(page, 'Status', 'PILOT')
+  await move(page, 'DEPLOYED', 'Pilot completed. The borewell filter is installed and in service.')
+  await detailValue(page, 'Status', 'DEPLOYED')
+  const impact = 'The filter is in service at the Gumla borewell. The team recorded follow-up water tests.'
+  await move(page, 'IMPACT_EVALUATED', impact)
+  await detailValue(page, 'Status', 'IMPACT_EVALUATED')
+  await page.reload()
+  await expect(page.getByText(impact, {exact:true})).toBeVisible()
+
+  await login(page, 'CITIZEN')
+  await page.getByRole('link', {name:/^Notifications/}).click()
+  const notice = page.getByRole('listitem').filter({hasText:'Challenge status: IMPACT_EVALUATED'})
+    .filter({has:page.locator(`a[href="${original}"]`)})
+  await notice.getByRole('button', {name:'Mark as read'}).click()
+  await expect(notice.getByText('Read', {exact:true})).toBeVisible()
+  await notice.getByRole('link', {name:'View challenge'}).click()
+  await expect(page).toHaveURL(new RegExp(original + '$'))
+  await detailValue(page, 'Status', 'IMPACT_EVALUATED')
+  await page.getByRole('button', {name:'Confirm fixed',exact:true}).click()
+  const confirmation = page.getByRole('status').filter({hasText:'You confirmed this issue was fixed'}).locator('time')
+  await expect(confirmation).toBeVisible()
+  const confirmedAt = await confirmation.getAttribute('datetime')
+  expect(Date.parse(confirmedAt!)).toBeGreaterThan(0)
+  await page.reload()
+  await expect(confirmation).toHaveAttribute('datetime',confirmedAt!)
+  await expect(page.getByRole('button',{name:'Confirm fixed'})).toHaveCount(0)
+  await detailValue(page, 'Affected people', '10')
   const timeline = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Lifecycle timeline', exact: true }) }).getByRole('listitem')
   // Acceptance changes the response only; it does not add a lifecycle event.
   const expected = [
     'New report → SUBMITTED', 'SUBMITTED → VALIDATED', 'VALIDATED → CATEGORIZED',
     'CATEGORIZED → ASSIGNED', 'ASSIGNED → PROPOSAL_CREATED',
     'PROPOSAL_CREATED → INDUSTRY_CONNECTED', 'INDUSTRY_CONNECTED → PROTOTYPE', 'PROTOTYPE → PILOT',
+    'PILOT → DEPLOYED', 'DEPLOYED → IMPACT_EVALUATED', 'Citizen confirmed fixed',
   ]
   await expect(timeline).toHaveCount(expected.length)
   for (const [index, transition] of expected.entries()) await expect(timeline.nth(index)).toContainText(transition)
@@ -146,6 +187,11 @@ test('Gumla borewell: citizen report through government PILOT', async ({ page })
   for (const time of await timeline.locator('time').all()) dates.push(Date.parse(await time.getAttribute('datetime') || ''))
   expect(dates.every(Number.isFinite)).toBe(true)
   expect(dates).toEqual([...dates].sort((a, b) => a - b))
+  await page.locator('main').screenshot({path:test.info().outputPath('citizen-confirmation.png')})
+  await page.goto('/my-challenges')
+  const closed = await findReport(page, title, original, 'own')
+  await expect(closed).toContainText('Status: Impact evaluated')
+  await expect(closed.getByText(/Confirmed fixed on/).locator('time')).toHaveAttribute('datetime',confirmedAt!)
 })
 
 test('the owner and admin can view a private photo and the admin can merge from detail', async ({ page }) => {
@@ -165,8 +211,8 @@ test('the owner and admin can view a private photo and the admin can merge from 
   }
   await page.goto(duplicate)
   await page.getByRole('button', {name:'View duplicate candidates'}).click()
-  await page.getByRole('button', {name:`Use ${title} as original`,exact:true}).click()
-  await page.getByRole('button', {name:`Merge into ${title}`,exact:true}).click()
+  await page.getByRole('button', {name:`Compare with ${title}`,exact:true}).click()
+  await page.getByRole('button', {name:`Merge reports into ${title}`,exact:true}).click()
   await expect(page).toHaveURL(new RegExp(original + '$'))
   await detailValue(page, 'Affected people', '10')
 })
